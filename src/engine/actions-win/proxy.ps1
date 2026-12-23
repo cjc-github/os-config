@@ -62,7 +62,16 @@ function action_proxy_apply {
 
   Set-ProxyDefaults
   if ($env:PROXY_ENABLED -ne 'true') {
-    Write-InfoLog ("[{0}] 代理未启用（PROXY_ENABLED={1}），不修改 shell 代理配置" -f $Id, $env:PROXY_ENABLED)
+    $profile = Get-PowerShellProfilePath
+    $cur = Get-ManagedBlock -Path $profile -Begin $script:PROXY_BEGIN -End $script:PROXY_END
+    if (-not [string]::IsNullOrEmpty($cur)) {
+      $null = Register-Rollback -Path $profile
+      $rc = Remove-ManagedBlock -Path $profile -Begin $script:PROXY_BEGIN -End $script:PROXY_END
+      if ($rc -ne 0) { return 1 }
+      Write-OkLog ("[{0}] 代理已禁用，已移除 shell 代理块" -f $Id)
+    } else {
+      Write-InfoLog ("[{0}] 代理未启用（PROXY_ENABLED={1}），不修改 shell 代理配置" -f $Id, $env:PROXY_ENABLED)
+    }
     return 0
   }
 

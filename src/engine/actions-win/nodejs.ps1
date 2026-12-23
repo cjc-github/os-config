@@ -111,11 +111,47 @@ function Get-NpmrcValue {
   return ''
 }
 
+function Set-NpmrcKey {
+  <#
+    _nodejs_npmrc_write_key 的移植：直接改写 npmrc，不依赖 npm 命令。
+    Value 为空串表示删除该键。
+  #>
+  param(
+    [Parameter(Mandatory=$true)][string]$Path,
+    [Parameter(Mandatory=$true)][string]$Key,
+    [AllowEmptyString()][string]$Value = ''
+  )
+  $out = New-Object System.Collections.Generic.List[string]
+  if (Test-Path -LiteralPath $Path) {
+    try { $lines = @(Get-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop) } catch { $lines = @() }
+    foreach ($line in $lines) {
+      if ($line.StartsWith($Key + '=', [System.StringComparison]::Ordinal)) { continue }
+      $out.Add($line)
+    }
+  }
+  if (-not [string]::IsNullOrEmpty($Value)) { $out.Add($Key + '=' + $Value) }
+  try {
+    $parent = Split-Path -Parent $Path
+    if (-not [string]::IsNullOrEmpty($parent) -and -not (Test-Path -LiteralPath $parent)) {
+      $null = New-Item -ItemType Directory -Path $parent -Force -ErrorAction Stop
+    }
+    $text = ''
+    if ($out.Count -gt 0) { $text = ($out.ToArray() -join "`r`n") + "`r`n" }
+    [System.IO.File]::WriteAllText($Path, $text, (New-Object System.Text.UTF8Encoding $false))
+    return 0
+  } catch {
+    return 1
+  }
+}
+
 function Save-NodejsOriginals {
   <# _nodejs_record_originals 的移植：首次观察才记录，空值=原本未显式设置 #>
   param([Parameter(Mandatory=$true)][string]$Dir)
   $orig = Join-Path $Dir 'npmrc.orig'
   $npmrc = Get-NpmrcPath
+  try {
+    [System.IO.File]::WriteAllText((Join-Path $Dir 'npmrc.path'), $npmrc, (New-Object System.Text.UTF8Encoding $false))
+  } catch { }
   foreach ($key in $script:NODEJS_NPM_KEYS) {
     if (Test-Path -LiteralPath $orig) {
       $existing = @(Get-Content -LiteralPath $orig -Encoding UTF8 -ErrorAction SilentlyContinue)
@@ -126,6 +162,45 @@ function Save-NodejsOriginals {
     $val = Get-NpmrcValue -Path $npmrc -Key $key
     [System.IO.File]::AppendAllText($orig, ($key + '=' + $val + "`r`n"), (New-Object System.Text.UTF8Encoding $false))
   }
+}
+
+function Restore-NodejsNpmConfig {
+  <# 按 npmrc.orig 直接改写 npmrc，不依赖 npm 命令（fnm/npm 可能已随版本目录删除） #>
+  param([Parameter(Mandatory=$true)][string]$Dir)
+  $orig = Join-Path $Dir 'npmrc.orig'
+  if (-not (Test-Path -LiteralPath $orig)) { return 0 }
+
+  $npmrc = Get-NpmrcPath
+  $pathFile = Join-Path $Dir 'npmrc.path'
+  if (Test-Path -LiteralPath $pathFile) {
+    $saved = ''
+    try {
+      $saved = (Get-Content -LiteralPath $pathFile -Raw -Encoding UTF8 -ErrorAction Stop).Trim()
+    } catch { $saved = '' }
+    if (-not [string]::IsNullOrEmpty($saved)) { $npmrc = $saved }
+  }
+
+  try { $lines = @(Get-Content -LiteralPath $orig -Encoding UTF8 -ErrorAction Stop) } catch { $lines = @() }
+  $rc = 0
+  foreach ($l in $lines) {
+    if ([string]::IsNullOrWhiteSpace($l)) { continue }
+    $eq = $l.IndexOf('=')
+    if ($eq -lt 0) { continue }
+    $key = $l.Substring(0, $eq)
+    $val = $l.Substring($eq + 1)
+    if ((Set-NpmrcKey -Path $npmrc -Key $key -Value $val) -ne 0) {
+      Write-ErrorLog ("还原 npm 配置失败：{0}" -f $key)
+      $rc = 1
+    }
+  }
+  if ($rc -ne 0) {
+    Write-WarnLog ("npm 配置还原未完成，保留记录以便重试：{0}" -f $orig)
+    return 1
+  }
+  try { Remove-Item -LiteralPath $orig -Force -ErrorAction SilentlyContinue } catch { }
+  try { Remove-Item -LiteralPath $pathFile -Force -ErrorAction SilentlyContinue } catch { }
+  Write-OkLog '已还原 npm 配置'
+  return 0
 }
 
 function Set-NpmConfigIfDifferent {
@@ -304,15 +379,24 @@ function action_nodejs_remove {
   if ($vrc -ne 0) { return $vrc }
 
   $versionsRoot = Get-FnmRoot
-  if (-not (Test-Path -LiteralPath $versionsRoot)) {
-    Write-InfoLog ("[{0}] fnm 版本目录不存在，无需删除" -f $Id)
-  } else {
+  $hasRoot = Test-Path -LiteralPath $versionsRoot
+  if ($hasRoot) {
     $ok = Request-Confirm -Prompt ("删除 {0} 会一并删除其中的 Node 与全局包，确认？" -f $versionsRoot) `
                           -Force $script:FORCE -AssumeYes $script:ASSUME_YES
     if (-not $ok) {
       Write-WarnLog ("[{0}] 用户取消删除，跳过" -f $Id)
       return 100   # 约定：skipped
     }
+  }
+
+  # 先还原 npm 配置：删除 fnm 版本目录后 npm 可能随之消失，恢复不再依赖 npm 命令
+  $dir = Get-StateActionDir -Name 'nodejs'
+  if ($null -eq $dir) { return 1 }
+  if ((Restore-NodejsNpmConfig -Dir $dir) -ne 0) { return 1 }
+
+  if (-not $hasRoot) {
+    Write-InfoLog ("[{0}] fnm 版本目录不存在，无需删除" -f $Id)
+  } else {
     $rc = Invoke-Step -Description ("删除 {0}" -f $versionsRoot) -Script {
       try { Remove-Item -LiteralPath $versionsRoot -Recurse -Force -ErrorAction Stop } catch { return 1 }
       return 0
@@ -331,33 +415,6 @@ function action_nodejs_remove {
     }
   }
 
-  # 按 npmrc.orig 还原 npm 配置
-  $dir = Get-StateActionDir -Name 'nodejs'
-  if ($null -eq $dir) { return 1 }
-  $orig = Join-Path $dir 'npmrc.orig'
-  if ((Test-Path -LiteralPath $orig) -and (Test-CommandExists 'npm')) {
-    try { $lines = @(Get-Content -LiteralPath $orig -Encoding UTF8 -ErrorAction Stop) } catch { $lines = @() }
-    foreach ($l in $lines) {
-      if ([string]::IsNullOrWhiteSpace($l)) { continue }
-      $eq = $l.IndexOf('=')
-      if ($eq -lt 0) { continue }
-      $key = $l.Substring(0, $eq)
-      $val = $l.Substring($eq + 1)
-      if ([string]::IsNullOrEmpty($val)) {
-        $null = Invoke-Step -Description ("npm config delete {0}" -f $key) -Script {
-          & npm config delete $key
-          return $LASTEXITCODE
-        }
-      } else {
-        $null = Invoke-Step -Description ("npm config set {0} {1}" -f $key, $val) -Script {
-          & npm config set $key $val
-          return $LASTEXITCODE
-        }
-      }
-    }
-    try { Remove-Item -LiteralPath $orig -Force -ErrorAction SilentlyContinue } catch { }
-    Write-OkLog '已还原 npm 配置'
-  }
   return 0
 }
 

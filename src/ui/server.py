@@ -119,6 +119,7 @@ class UIServer(ThreadingHTTPServer):
         self.config = config
         self.current_job = None
         self.catalog_cache: dict | None = None
+        self.catalog_cache_key: tuple | None = None
         self.event_bus = EventBus()
         self.run_lock = threading.Lock()
         self.lock_path = config.state_dir / "ui" / "run.lock"
@@ -214,6 +215,31 @@ def _pick_ids(pick: list[str]) -> list[str]:
     """把 pick token 转成规范化后的工具 id（内联 token 与 profile.sh 规则一致）。"""
     return [schema.normalize_adhoc_id(token)[0] if ":" in token else token
             for token in pick]
+
+
+def _catalog_fingerprint(project_dir: Path) -> tuple:
+    """catalog/profile/config 输入文件的 mtime+size 指纹，用于缓存失效。"""
+    parts: list[tuple] = []
+    for sub, pattern in (("catalog", "*.catalog"), ("profiles", "*.conf")):
+        directory = project_dir / "src" / sub
+        try:
+            files = sorted(p for p in directory.glob(pattern) if p.is_file())
+        except OSError:
+            files = []
+        for path in files:
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            parts.append((str(path), st.st_mtime_ns, st.st_size))
+    for name in ("versions.env", "user.env", "ui.env"):
+        path = project_dir / "src" / "config" / name
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        parts.append((str(path), st.st_mtime_ns, st.st_size))
+    return tuple(parts)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -372,8 +398,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- API ----------------------------------------------------------------
     def _load_catalog(self) -> dict:
+        key = _catalog_fingerprint(self.server.config.project_dir)
         cached = self.server.catalog_cache
-        if cached is not None:
+        if cached is not None and self.server.catalog_cache_key == key:
             return cached
         cmd = list(self.server.config.setup_cmd or []) + ["--list", "--json"]
         try:
@@ -407,6 +434,7 @@ class Handler(BaseHTTPRequestHandler):
         data.setdefault("profiles", [])
         data["param_groups"] = schema.PARAM_GROUPS
         self.server.catalog_cache = data
+        self.server.catalog_cache_key = key
         return data
 
     def _api_catalog(self) -> None:
@@ -1064,7 +1092,8 @@ class RunJob:
             if not self._acquire_file_lock():
                 self._release_lock()
                 return False
-            self._write_ui_env()
+            if not self.dry_run:
+                self._write_ui_env()
             self._prepare_run_dir()
         except BaseException:
             self._release_lock()
@@ -1078,8 +1107,9 @@ class RunJob:
         return True
 
     def _catalog_ids(self) -> set[str]:
+        key = _catalog_fingerprint(self.config.project_dir)
         data = self.server.catalog_cache
-        if data is None:
+        if data is None or self.server.catalog_cache_key != key:
             cmd = list(self.config.setup_cmd or []) + ["--list", "--json"]
             proc = subprocess.run(
                 cmd, cwd=str(self.config.project_dir), capture_output=True,
@@ -1092,6 +1122,7 @@ class RunJob:
             except json.JSONDecodeError as exc:
                 raise RuntimeError(f"invalid catalog JSON: {exc}") from exc
             self.server.catalog_cache = data
+            self.server.catalog_cache_key = key
         return {
             entry["id"] for entry in data.get("catalog", [])
             if isinstance(entry, dict) and isinstance(entry.get("id"), str)
@@ -1250,7 +1281,7 @@ class RunJob:
             except Exception as exc:
                 self._emit_log(f"meta write failed: {exc}")
             try:
-                if self.verb == "install":
+                if self.verb == "install" and not self.dry_run:
                     self._write_selection()
             except Exception:
                 pass

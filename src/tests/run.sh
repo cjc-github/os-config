@@ -411,14 +411,17 @@ test_syntax() {
   done < <(find "$ROOT/src/engine" "$ROOT/src/tests" -type f -name '*.sh' -print0)
   bash -n "$ROOT/src/bin/setup.sh" 2>/dev/null || { rc=1; not_ok "语法错误：setup.sh"; }
   bash -n "$ROOT/src/bin/ui.sh" 2>/dev/null || { rc=1; not_ok "语法错误：ui.sh"; }
-  "$PY_BIN" -m py_compile "$ROOT"/src/ui/*.py 2>/dev/null || { rc=1; not_ok "Python 语法错误：src/ui/*.py"; }
+  "$PY_BIN" -m py_compile "$ROOT"/src/ui/*.py "$ROOT/src/tests/test_ui_server.py" 2>/dev/null || { rc=1; not_ok "Python 语法错误：src/ui/*.py tests/test_ui_server.py"; }
+  if [[ -n "${NODE_BIN:-}" ]]; then
+    local jsf
+    for jsf in "$ROOT/src/ui/static/app.js" "$ROOT/src/tests/test_app_js.js" "$ROOT/src/tests/test_demos.js" "$ROOT"/src/demos/*/*.js; do
+      [[ -f "$jsf" ]] || continue
+      "$NODE_BIN" --check "$jsf" 2>/dev/null || { rc=1; not_ok "JS 语法错误：${jsf#$ROOT/}"; }
+    done
+  fi
   (( rc == 0 )) && ok
   return 0
 }
-
-# ===========================================================================
-# 2. catalog 数据层
-# ===========================================================================
 test_catalog_real() {
   local out rc
   catalog_load "$ROOT/src/catalog" >"$TESTDIR/load.out" 2>&1; rc=$?
@@ -1388,6 +1391,148 @@ EOF
   assert_rc_eq 0 "$rc" "git remove"
   assert_eq 'http://corp-proxy:8080' "$(cat "$TESTDIR/gitcfg-http.proxy" 2>/dev/null)" "remove 还原原有代理"
   assert_file_missing "$TESTDIR/gitcfg-https.proxy" "remove 不重建原本不存在的键"
+}
+
+test_action_git_disable_cleans_proxy() {
+  . "$ROOT/src/engine/actions/git.sh"
+  local fakebin rc
+  fakebin="$TMPROOT/gitstore2"
+  mkdir -p "$fakebin"
+  cat >"$fakebin/git" <<'EOF'
+#!/usr/bin/env bash
+shift 2   # config --global
+case "${1:-}" in
+  --get)
+    f="$TESTDIR/gitcfg-${2}"
+    [[ -f "$f" ]] && { cat "$f"; exit 0; }
+    exit 1 ;;
+  --unset)
+    rm -f "$TESTDIR/gitcfg-${2}"; exit 0 ;;
+  *)
+    printf '%s\n' "${2}" >"$TESTDIR/gitcfg-${1}"; exit 0 ;;
+esac
+EOF
+  chmod +x "$fakebin/git"
+  printf 'http://corp-proxy:8080\n' >"$TESTDIR/gitcfg-http.proxy"
+
+  PATH="$fakebin:$PATH" PROXY_ENABLED=true PROXY_HOST=127.0.0.1 PROXY_PORT=7890 \
+    action_git_apply git >/dev/null 2>&1; rc=$?
+  assert_rc_eq 0 "$rc" "git 启用代理 apply"
+  assert_eq 'http://127.0.0.1:7890' "$(cat "$TESTDIR/gitcfg-http.proxy")" "启用时写入新代理"
+
+  PATH="$fakebin:$PATH" PROXY_ENABLED=false action_git_apply git >/dev/null 2>&1; rc=$?
+  assert_rc_eq 0 "$rc" "禁用时 apply 返回 0"
+  assert_eq 'http://corp-proxy:8080' "$(cat "$TESTDIR/gitcfg-http.proxy" 2>/dev/null)" "禁用时还原原有代理"
+  assert_file_missing "$TESTDIR/gitcfg-https.proxy" "禁用时清理原本不存在的代理键"
+
+  # 没有本工具的状态记录时，不碰用户手工配置的代理键
+  rm -rf -- "$STATE_DIR/actions/git"
+  printf 'http://manual-proxy:9999\n' >"$TESTDIR/gitcfg-http.proxy"
+  PATH="$fakebin:$PATH" PROXY_ENABLED=false action_git_apply git >/dev/null 2>&1; rc=$?
+  assert_rc_eq 0 "$rc" "无记录时禁用 apply 返回 0"
+  assert_eq 'http://manual-proxy:9999' "$(cat "$TESTDIR/gitcfg-http.proxy" 2>/dev/null)" "不误删手工代理键"
+}
+
+test_action_proxy_disable_cleans_block() {
+  . "$ROOT/src/engine/actions/proxy.sh"
+  local bashrc="$HOME/.bashrc" rc
+  PROXY_ENABLED=true PROXY_HOST=127.0.0.1 PROXY_PORT=7890 \
+    action_proxy_apply proxy >/dev/null 2>&1
+  assert_true "前置：apply 写入 proxy 块" grep -qF "$_PROXY_BEGIN" "$bashrc"
+
+  PROXY_ENABLED=false action_proxy_apply proxy >/dev/null 2>&1; rc=$?
+  assert_rc_eq 0 "$rc" "禁用时 apply 返回 0"
+  assert_not_contains "$(cat "$bashrc" 2>/dev/null)" "$_PROXY_BEGIN" "禁用时 apply 移除旧托管块"
+  PROXY_ENABLED=false action_proxy_verify proxy >/dev/null 2>&1; rc=$?
+  assert_rc_eq 0 "$rc" "禁用后 verify 通过"
+}
+
+# ===========================================================================
+# 10.5 配置项接线 / 回滚健壮性
+# ===========================================================================
+
+# PROXY_TEST_URL / PROXY_CONNECT_TIMEOUT / PROXY_MAX_TIME 必须真正生效
+
+test_action_nodejs_apply_all_npm_keys_and_remove_without_npm() {
+  . "$ROOT/src/engine/actions/nodejs.sh"
+  local fakebin rc marker="$TESTDIR/npm-called"
+  mkdir -p "$HOME/.nvm"
+  cat >"$HOME/.nvm/nvm.sh" <<'EOF'
+nvm() {
+  case "${1:-}" in
+    --version) printf '0.40.1\n' ;;
+    version-remote) printf 'v22.0.0\n' ;;
+    *) return 0 ;;
+  esac
+}
+EOF
+  printf 'registry=https://old.example\n' >"$HOME/.npmrc"
+
+  fakebin="$TMPROOT/npmok"
+  mkdir -p "$fakebin"
+  cat >"$fakebin/npm" <<'EOF'
+#!/usr/bin/env bash
+npmrc="${FAKE_NPMRC:-$HOME/.npmrc}"
+case "${1:-}" in
+  --version) printf '10.0.0\n'; exit 0 ;;
+  config)
+    case "${2:-}" in
+      get)
+        case "${3:-}" in
+          userconfig) printf '%s\n' "$npmrc" ;;
+          *)
+            if [[ -f "$npmrc" ]]; then
+              grep -m1 "^${3}=" "$npmrc" | cut -d= -f2- || true
+            fi ;;
+        esac
+        exit 0 ;;
+      set)
+        tmp="$npmrc.tmp"; : >"$tmp"
+        if [[ -f "$npmrc" ]]; then
+          while IFS= read -r line; do
+            [[ "$line" == "$3="* ]] && continue
+            printf '%s\n' "$line" >>"$tmp"
+          done <"$npmrc"
+        fi
+        printf '%s=%s\n' "$3" "$4" >>"$tmp"
+        mv -f -- "$tmp" "$npmrc"
+        exit 0 ;;
+    esac ;;
+esac
+exit 0
+EOF
+  chmod +x "$fakebin/npm"
+  cat >"$fakebin/node" <<'EOF'
+#!/usr/bin/env bash
+printf 'v22.0.0\n'
+EOF
+  chmod +x "$fakebin/node"
+
+  PATH="$fakebin:$PATH" NODE_LTS_MAJOR=22 NODE_VERSION= \
+    NPM_REGISTRY='https://registry.example' \
+    action_nodejs_apply nodejs >/dev/null 2>&1; rc=$?
+  assert_rc_eq 0 "$rc" "nodejs apply 全流程成功"
+  assert_contains "$(cat "$HOME/.npmrc")" "registry=https://registry.example" "写入 registry"
+  assert_contains "$(cat "$HOME/.npmrc")" "audit=false" "写入 audit"
+  assert_contains "$(cat "$HOME/.npmrc")" "fund=false" "写入 fund"
+  assert_contains "$(cat "$HOME/.npmrc")" "prefer-offline=true" "写入 prefer-offline"
+  assert_contains "$(cat "$HOME/.npmrc")" "fetch-timeout=120000" "写入 fetch-timeout"
+  assert_contains "$(cat "$HOME/.npmrc")" "fetch-retry-maxtimeout=120000" "写入 fetch-retry-maxtimeout"
+  assert_file_exists "$STATE_DIR/actions/nodejs/npmrc.orig" "记录 npm 原值"
+  assert_file_exists "$STATE_DIR/actions/nodejs/npmrc.path" "记录 npmrc 路径"
+
+  # 模拟 npm 随 nvm 一起消失：定义同名函数抢占命令并留下调用标记
+  npm() { : >"$marker"; return 127; }
+  FORCE=1 action_nodejs_remove nodejs >/dev/null 2>&1; rc=$?
+  assert_rc_eq 0 "$rc" "npm 不可用时 remove 仍成功"
+  assert_contains "$(cat "$HOME/.npmrc")" "registry=https://old.example" "registry 还原为原值"
+  for key in audit fund prefer-offline fetch-timeout fetch-retry-maxtimeout; do
+    assert_not_contains "$(cat "$HOME/.npmrc")" "${key}=" "原本不存在的 ${key} 被删除"
+  done
+  assert_true "remove 删除 ~/.nvm" test ! -d "$HOME/.nvm"
+  assert_file_missing "$marker" "remove 不调用 npm 命令"
+  assert_file_missing "$STATE_DIR/actions/nodejs/npmrc.orig" "还原后清理原值记录"
+  unset -f npm
 }
 
 test_nodejs_npm_config_failure_aborts_apply() {
@@ -2501,7 +2646,7 @@ test_ui_node_suite() {
     ok
     return 0
   fi
-  out=$(cd "$ROOT" && "$NODE_BIN" --test src/tests/test_app_js.js 2>&1); rc=$?
+  out=$(cd "$ROOT" && "$NODE_BIN" --test src/tests/test_app_js.js src/tests/test_demos.js 2>&1); rc=$?
   assert_rc_eq 0 "$rc" "Node 前端测试通过"
   assert_contains "$out" "# fail 0" "Node 前端测试无失败"
 }
@@ -3304,15 +3449,16 @@ Write-Host ("a={0} v={1} url={2} r={3} gone={4} again={5}/{6}" -f $rc1, $rc2, $h
 
 $env:PROXY_ENABLED = 'false'
 $rc6 = & action_proxy_verify -Id 'proxy'
-$rc7 = & action_proxy_remove -Id 'proxy'
+$rc7 = & action_proxy_apply -Id 'proxy'
 $rc8 = & action_proxy_verify -Id 'proxy'
-Write-Host ("disabled_with_block={0} after_remove={1}" -f $rc6, $rc8)
+$left = Get-ManagedBlock -Path $profile -Begin $script:PROXY_BEGIN -End $script:PROXY_END
+Write-Host ("disabled_with_block={0} apply_cleanup={1} after_cleanup={2} gone={3}" -f $rc6, $rc7, $rc8, [string]::IsNullOrEmpty($left))
 PS
   local out
   out="$(OSC_PROJECT_DIR="$ROOT" OSC_TEST_DIR="$TESTDIR" \
     "$ps" -NoProfile -ExecutionPolicy Bypass -File "$script" 2>/dev/null)"
   assert_contains "$out" "a=0 v=0 url=True r=0 gone=True again=0/0" "proxy apply/verify/remove/幂等 全绿"
-  assert_contains "$out" "disabled_with_block=1 after_remove=0" "禁用时要求无残留块"
+  assert_contains "$out" "disabled_with_block=1 apply_cleanup=0 after_cleanup=0 gone=True" "禁用时 apply 清理旧块且 verify 收敛"
 }
 
 # 回归：Windows git 动作全生命周期。身份写入、代理键写入与 .orig 备份、
@@ -3370,6 +3516,12 @@ $origExists = (Test-Path -LiteralPath $orig)
 $rc5 = & action_git_remove -Id 'git'
 $hpAfter = Get-GitConfigValue -Key 'http.proxy'
 $nameAfter = Get-GitConfigValue -Key 'user.name'
+
+$env:PROXY_ENABLED = 'true'
+$null = & action_git_apply -Id 'git'
+$env:PROXY_ENABLED = 'false'
+$rc6 = & action_git_apply -Id 'git'
+$hpAfterDisable = Get-GitConfigValue -Key 'http.proxy'
 $cfgPath = Get-GitGlobalConfigPath
 # NOTE: keep probe files pure ASCII - bash heredoc writes LF without BOM and
 # PowerShell 5.1 reads that as ANSI, so Chinese comments corrupt the tokenizer.
@@ -3379,6 +3531,7 @@ $inSandbox = $normCfg.StartsWith($normDir, [System.StringComparison]::OrdinalIgn
 Write-Host ("id={0}/{1} name=[{2}] email=[{3}]" -f $rc1, $rc2, $name, $email)
 Write-Host ("proxy={0}/{1} key=[{2}] orig={3}" -f $rc3, $rc4, $hp, $origExists)
 Write-Host ("remove={0} key_after=[{1}] name_after=[{2}] cfg_in_sandbox={3}" -f $rc5, $hpAfter, $nameAfter, $inSandbox)
+Write-Host ("disable={0} key_after_disable=[{1}] name_after_disable=[{2}]" -f $rc6, $hpAfterDisable, (Get-GitConfigValue -Key 'user.name'))
 PS
   local out
   out="$(OSC_PROJECT_DIR="$ROOT" OSC_TEST_DIR="$TESTDIR" \
@@ -3387,6 +3540,7 @@ PS
   assert_contains "$out" "proxy=0/0 key=[http://10.0.0.1:7890] orig=True" "代理键写入且留下原值备份"
   assert_contains "$out" "remove=0 key_after=[] name_after=[UI Test]" "remove 还原代理键、保留身份"
   assert_contains "$out" "cfg_in_sandbox=True" "gitconfig 路径解析在沙箱内（home 只读变量回归）"
+  assert_contains "$out" "disable=0 key_after_disable=[] name_after_disable=[UI Test]" "禁用代理 apply 清理代理键并保留身份"
 }
 
 # 回归：Windows nodejs 动作（fnm 路径）全生命周期。fnm 必须是真的可执行文件
@@ -3876,8 +4030,10 @@ run_test 'nodejs 默认参数校验'                         test_action_nodejs_
 run_test 'git remove 失败时返回非零'                   test_action_git_remove_failure_reports_nonzero
 run_test 'git apply 身份可回滚'                        test_action_git_apply_rolls_back_identity
 run_test 'git remove 还原原有代理'                     test_action_git_remove_restores_original_proxy
+run_test 'git 禁用时清理代理键'                         test_action_git_disable_cleans_proxy
 run_test 'nodejs npm 配置失败时 apply 失败'            test_nodejs_npm_config_failure_aborts_apply
 run_test 'nodejs mktemp 失败时不下载脚本'               test_nodejs_mktemp_failure_skips_curl
+run_test 'nodejs apply 全部 npm 键与无 npm 卸载'       test_action_nodejs_apply_all_npm_keys_and_remove_without_npm
 run_test 'nosuspend 会话判断'                          test_action_nosuspend_helpers
 run_test 'ssh 密钥生成/校验/移除'                      test_action_ssh
 run_test 'ssh remove 失败时保留记录'                   test_action_ssh_remove_failure_keeps_record
@@ -3890,6 +4046,7 @@ run_test 'syslog remove 缺结束标记时拒绝删除'          test_action_sys
 run_test 'syslog apply 写入失败时返回非零'             test_action_syslog_apply_write_failure_reports_nonzero
 run_test 'syslog mktemp 失败时不写 drop-in'            test_action_syslog_mktemp_failure_aborts_before_write
 run_test 'proxy 写入/幂等/重写/移除'                   test_action_proxy
+run_test 'proxy 禁用时清理托管块'                      test_action_proxy_disable_cleans_block
 run_test 'proxy remove 删除失败时返回非零'             test_action_proxy_remove_sed_failure_reports_nonzero
 run_test 'proxy remove 缺结束标记时拒绝删除'           test_action_proxy_remove_missing_end_marker_refuses
 run_test 'proxy apply 写入失败时返回非零'              test_action_proxy_apply_write_failure_reports_nonzero

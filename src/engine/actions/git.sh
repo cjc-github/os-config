@@ -36,6 +36,38 @@ _git_global_config_path() {
   fi
 }
 
+# 清理/还原 git 代理键，保留身份配置。
+# require_record=1 时只在存在 apply 留下的状态目录时才动作，
+# 避免 PROXY_ENABLED=false 的 apply 误删用户手工设置的代理。
+_git_restore_proxy() {
+  local id="$1" require_record="${2:-0}" key cur rc=0 dir orig
+  dir="$STATE_DIR/actions/git"
+  if (( require_record == 1 )) && [[ ! -d "$dir" ]]; then
+    log_debug "[$id] 无 git 代理原值记录，跳过代理键清理"
+    return 0
+  fi
+  for key in http.proxy https.proxy; do
+    orig="$dir/$key.orig"
+    if [[ -f "$orig" ]]; then
+      cur=$(cat -- "$orig")
+      run_step "git config 还原 $key" git config --global "$key" "$cur" || rc=1
+    else
+      cur=$(git_cfg_get "$key" || true)
+      if [[ -n "$cur" ]]; then
+        run_step "git config --unset $key" git config --global --unset "$key" || rc=1
+      else
+        log_debug "[$id] $key 本就不存在"
+      fi
+    fi
+  done
+  if (( rc != 0 )); then
+    log_error "[$id] 部分 git 代理键移除失败"
+    return 1
+  fi
+  [[ ! -d "$dir" ]] || rm -rf -- "$dir"
+  return 0
+}
+
 action_git_apply() {
   local id="$1" cur key dir
   : "${PROXY_ENABLED:=true}"
@@ -74,7 +106,8 @@ action_git_apply() {
   fi
 
   if [[ "$PROXY_ENABLED" != true ]]; then
-    log_info "[$id] 代理未启用，跳过 git 代理配置"
+    _git_restore_proxy "$id" 1 || return 1
+    log_info "[$id] 代理未启用，已清理本工具配置的 git 代理键"
     return 0
   fi
 
@@ -108,28 +141,12 @@ action_git_apply() {
 }
 
 action_git_remove() {
-  local id="$1" key cur rc=0 dir orig
+  local id="$1"
   if ! cmd_exists git; then
     log_info "[$id] git 不可用，无需还原代理键"
     return 0
   fi
-  dir="$(state_action_dir git)" || return 1
-  for key in http.proxy https.proxy; do
-    orig="$dir/$key.orig"
-    if [[ -f "$orig" ]]; then
-      cur=$(cat -- "$orig")
-      run_step "git config 还原 $key" git config --global "$key" "$cur" || rc=1
-    else
-      cur=$(git_cfg_get "$key" || true)
-      if [[ -n "$cur" ]]; then
-        run_step "git config --unset $key" git config --global --unset "$key" || rc=1
-      else
-        log_debug "[$id] $key 本就不存在"
-      fi
-    fi
-  done
-  (( rc == 0 )) || { log_error "[$id] 部分 git 代理键移除失败"; return 1; }
-  rm -rf -- "$dir"
+  _git_restore_proxy "$id" 0 || return 1
   log_ok "[$id] 已还原 git 代理配置（保留 user.name/user.email）"
 }
 

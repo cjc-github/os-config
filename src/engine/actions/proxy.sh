@@ -85,7 +85,13 @@ action_proxy_apply() {
   _proxy_defaults
 
   if [[ "$PROXY_ENABLED" != true ]]; then
-    log_info "[$id] 代理未启用（PROXY_ENABLED=$PROXY_ENABLED），不修改 shell 代理配置"
+    if [[ -f "$bashrc" ]] && file_contains "$bashrc" "$_PROXY_BEGIN"; then
+      register_rollback "$bashrc" || return 1
+      _proxy_strip_block "$bashrc" || return 1
+      log_ok "[$id] 代理已禁用，已移除 shell 代理块：$bashrc"
+    else
+      log_info "[$id] 代理未启用（PROXY_ENABLED=$PROXY_ENABLED），不修改 shell 代理配置"
+    fi
     return 0
   fi
 

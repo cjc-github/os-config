@@ -36,7 +36,7 @@ _nodejs_activate() {
 
 # npm config 幂等写入
 _nodejs_npm_set_if_different() {
-  local k="$1" v="$2" name="$3" cur
+  local k="$1" v="$2" name="${3:-$1}" cur
   cur=$(npm config get "$k" 2>/dev/null || echo "")
   if [[ "$cur" != "$v" || "${FORCE:-0}" == 1 ]]; then
     run_step "npm config set $name" npm config set "$k" "$v" || return 1
@@ -66,6 +66,28 @@ _nodejs_npmrc_get() {
     line="${line#"${line%%[![:space:]]*}"}"
     [[ "$line" == "$key="* ]] && { printf '%s' "${line#*=}"; return 0; }
   done <"$file"
+}
+
+# 直接改写 npmrc：不依赖 npm 命令（remove 时 nvm 已删除/不可用时 npm 可能已消失）
+_nodejs_npmrc_write_key() {
+  local file="$1" key="$2" val="$3" tmp line
+  tmp="$(util_mktemp 'npmrc 临时文件')" || return 1
+  register_tmpfile "$tmp"
+  if [[ -f "$file" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      [[ "$line" == "$key="* ]] && continue
+      printf '%s\n' "$line" >>"$tmp"
+    done <"$file"
+  fi
+  if [[ -n "$val" ]]; then
+    printf '%s=%s\n' "$key" "$val" >>"$tmp" || { rm -f -- "$tmp"; return 1; }
+  fi
+  mkdir -p -- "$(dirname -- "$file")" 2>/dev/null || true
+  if ! cat -- "$tmp" >"$file"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  rm -f -- "$tmp"
 }
 
 # 记录原值（只记第一次）：<key>=<值>，值为空表示「原本没有这一项」
@@ -138,6 +160,7 @@ action_nodejs_apply() {
   # 已被删除的 node 环境的 npm 设置。
   local npmdir
   npmdir="$(state_action_dir nodejs)" || return 1
+  _nodejs_npmrc_path >"$npmdir/npmrc.path" || return 1
   _nodejs_npm_record_original "$npmdir" registry
   _nodejs_npm_record_original "$npmdir" audit
   _nodejs_npm_record_original "$npmdir" fund
@@ -156,8 +179,9 @@ action_nodejs_apply() {
 }
 
 action_nodejs_remove() {
-  local id="$1" dir file key val rc=0
-  dir="$(state_action_dir nodejs)"
+  local id="$1" dir file key val npmrc rc=0 need_remove=0
+  dir="$(state_action_dir nodejs)" || return 1
+
   if [[ ! -d "$_NODEJS_NVM_DIR" ]]; then
     log_info "[$id] $_NODEJS_NVM_DIR 不存在，无需删除"
   else
@@ -167,25 +191,41 @@ action_nodejs_remove() {
         return 100   # 约定：skipped（用户主动放弃，不算成功也不算失败）
       fi
     fi
-    run_step "删除 $_NODEJS_NVM_DIR" rm -rf -- "$_NODEJS_NVM_DIR" || rc=1
-    log_ok "[$id] 已移除 nvm/Node（$_NODEJS_NVM_DIR）"
+    need_remove=1
   fi
 
-  # 还原 npm 配置：apply 改了哪些键就还原哪些（原本没有的删掉）
+  # 先还原 npm 配置：删除 ~/.nvm 后 npm 可能随之消失，不能再依赖 npm 命令。
+  # 直接改写 npmrc，apply 时记录的路径优先（用户可能配置了自定义 userconfig）。
   file="$dir/npmrc.orig"
   if [[ -f "$file" ]]; then
+    npmrc=""
+    if [[ -f "$dir/npmrc.path" ]]; then
+      npmrc="$(cat -- "$dir/npmrc.path" 2>/dev/null || true)"
+    fi
+    [[ -n "$npmrc" ]] || npmrc="$(_nodejs_npmrc_path)"
+    [[ -n "$npmrc" ]] || npmrc="$HOME/.npmrc"
     while IFS= read -r line; do
       [[ -n "$line" ]] || continue
       key="${line%%=*}"
       val="${line#*=}"
-      if [[ -z "$val" ]]; then
-        run_step "删除 npm config $key" npm config delete "$key" || rc=1
+      if _nodejs_npmrc_write_key "$npmrc" "$key" "$val"; then
+        log_ok "[$id] 已还原 npm config $key"
       else
-        run_step "还原 npm config $key" npm config set "$key" "$val" || rc=1
+        log_error "[$id] 还原 npm config $key 失败：$npmrc"
+        rc=1
       fi
     done <"$file"
-    rm -f -- "$file"
+    if (( rc != 0 )); then
+      log_warn "[$id] npm 配置还原未完成，保留记录以便重试：$file"
+      return 1
+    fi
+    rm -f -- "$file" "$dir/npmrc.path"
     log_ok "[$id] 已还原 npm 配置"
+  fi
+
+  if (( need_remove == 1 )); then
+    run_step "删除 $_NODEJS_NVM_DIR" rm -rf -- "$_NODEJS_NVM_DIR" || rc=1
+    log_ok "[$id] 已移除 nvm/Node（$_NODEJS_NVM_DIR）"
   fi
 
   (( rc == 0 )) || return 1

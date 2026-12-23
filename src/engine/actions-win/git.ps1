@@ -46,6 +46,57 @@ function Save-GitOriginal {
   [System.IO.File]::WriteAllText($orig, $val, (New-Object System.Text.UTF8Encoding $false))
 }
 
+function Restore-GitProxy {
+  <# _git_restore_proxy 的移植：清理/还原 git 代理键，保留 user.name/user.email。
+     RequireRecord=1 时只在存在 apply 留下的状态目录时才动作，
+     避免 PROXY_ENABLED=false 的 apply 误删用户手工设置的代理。 #>
+  param(
+    [Parameter(Mandatory=$true)][string]$Id,
+    [int]$RequireRecord = 0
+  )
+  $dir = Join-Path $script:StateDir 'actions\git'
+  if ($RequireRecord -eq 1 -and -not (Test-Path -LiteralPath $dir)) {
+    Write-DebugLog ("[{0}] 无 git 代理原值记录，跳过代理键清理" -f $Id)
+    return 0
+  }
+
+  $rc = 0
+  foreach ($key in @('http.proxy','https.proxy')) {
+    $orig = Join-Path $dir ($key + '.orig')
+    if (Test-Path -LiteralPath $orig) {
+      $val = (Get-Content -LiteralPath $orig -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+      if ($null -eq $val) { $val = '' } else { $val = $val.Trim() }
+      # 必须走 Invoke-NativeStep：$val 可能为空串（原本未显式设置），
+      # PowerShell 5.1 用调用运算符起原生程序会丢弃空参数，`git config
+      # --global <key> ''` 会退化成读操作——"还原"静默失败且退出码为 0。
+      # Bash 侧 `git config --global "$key" "$cur"` 没有这层问题。
+      $r = Invoke-NativeStep -Description ("还原 git {0}" -f $key) -FileName 'git' `
+            -Arguments @('config', '--global', $key, $val)
+      if ($r -ne 0) { $rc = 1 }
+    } else {
+      $cur = Get-GitConfigValue -Key $key
+      if (-not [string]::IsNullOrEmpty($cur)) {
+        $r = Invoke-Step -Description ("删除 git {0}" -f $key) -Script {
+          & git config --global --unset $key
+          return $LASTEXITCODE
+        }
+        if ($r -ne 0) { $rc = 1 }
+      } else {
+        Write-DebugLog ("{0} 本就不存在" -f $key)
+      }
+    }
+  }
+
+  if ($rc -ne 0) {
+    Write-ErrorLog '部分代理键还原失败；保留记录以便重试'
+    return 1
+  }
+  if (Test-Path -LiteralPath $dir) {
+    try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+  }
+  return 0
+}
+
 function action_git_apply {
   param([Parameter(Mandatory=$true)][string]$Id)
 
@@ -95,7 +146,8 @@ function action_git_apply {
   }
 
   if ($env:PROXY_ENABLED -ne 'true') {
-    Write-InfoLog ("[{0}] 代理未启用（PROXY_ENABLED={1}），不修改 git 代理配置" -f $Id, $env:PROXY_ENABLED)
+    if ((Restore-GitProxy -Id $Id -RequireRecord 1) -ne 0) { return 1 }
+    Write-InfoLog ("[{0}] 代理未启用，已清理本工具配置的 git 代理键" -f $Id)
     return 0
   }
 
@@ -144,43 +196,7 @@ function action_git_remove {
     Write-InfoLog 'git 不可用，无需还原代理键'
     return 0
   }
-
-  $dir = Get-StateActionDir -Name 'git'
-  if ($null -eq $dir) { return 1 }
-
-  $rc = 0
-  foreach ($key in @('http.proxy','https.proxy')) {
-    $orig = Join-Path $dir ($Key + '.orig')
-    if (Test-Path -LiteralPath $orig) {
-      $val = (Get-Content -LiteralPath $orig -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
-      if ($null -eq $val) { $val = '' } else { $val = $val.Trim() }
-      # 必须走 Invoke-NativeStep：$val 可能为空串（原本未显式设置），
-      # PowerShell 5.1 用调用运算符起原生程序会丢弃空参数，`git config
-      # --global <key> ''` 会退化成读操作——"还原"静默失败且退出码为 0。
-      # Bash 侧 `git config --global "$key" "$cur"` 没有这层问题。
-      $r = Invoke-NativeStep -Description ("还原 git {0}" -f $key) -FileName 'git' `
-            -Arguments @('config', '--global', $key, $val)
-      if ($r -ne 0) { $rc = 1 }
-    } else {
-      $cur = Get-GitConfigValue -Key $key
-      if (-not [string]::IsNullOrEmpty($cur)) {
-        $r = Invoke-Step -Description ("删除 git {0}" -f $key) -Script {
-          & git config --global --unset $key
-          return $LASTEXITCODE
-        }
-        if ($r -ne 0) { $rc = 1 }
-      } else {
-        Write-DebugLog ("{0} 本就不存在" -f $key)
-      }
-    }
-  }
-
-  if ($rc -ne 0) {
-    Write-ErrorLog '部分代理键还原失败；保留记录以便重试'
-    return 1
-  }
-
-  try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+  if ((Restore-GitProxy -Id $Id -RequireRecord 0) -ne 0) { return 1 }
   Write-OkLog '已还原 git 代理配置（保留 user.name/user.email）'
   return 0
 }

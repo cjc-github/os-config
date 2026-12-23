@@ -535,10 +535,10 @@ class PlanTimeoutTests(ServerFixture):
 
 
 FAKE = r'''#!/usr/bin/env bash
-printf '%s\n' "$@" > "$0.args"
 ev="${OS_CONFIG_EVENTS:-}"
 emit() { [[ -n "$ev" ]] || return 0; printf '%s\n' "$1" >>"$ev"; }
 if [[ " $* " == *" --list "* ]]; then printf '%s\n' '__CATALOG__'; exit 0; fi
+printf '%s\n' "$@" > "$0.args"
 phase="install"; [[ " $* " == *" verify "* ]] && phase="verify"
 emit "{\"event\":\"run_start\",\"verb\":\"$phase\",\"phase\":\"$phase\",\"ids\":[\"git\"]}"
 echo "line one $phase"
@@ -703,6 +703,106 @@ class RunTests(ServerFixture):
         code, _ = self.post("/api/run", {"verb": "install", "pick": ["git"]})
         self.assertEqual(code, 202)
         self.wait_idle()
+
+class DryRunTests(ServerFixture):
+    def test_dry_run_does_not_persist_ui_env_or_selection(self):
+        cfg_dir = self.cfg.project_dir / "src" / "config"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        ui_env = cfg_dir / "ui.env"
+        selection = self.cfg.state_dir / "ui" / "selection.json"
+        code, body = self.post("/api/run", {
+            "verb": "install", "pick": ["git"], "dry_run": True,
+            "params": {"GIT_USER_NAME": "Dry"},
+        })
+        self.assertEqual(code, 202, body)
+        self.wait_idle()
+        self.assertFalse(ui_env.exists())
+        self.assertFalse(selection.exists())
+
+        code, body = self.post("/api/run", {
+            "verb": "install", "pick": ["git"],
+            "params": {"GIT_USER_NAME": "Real"},
+        })
+        self.assertEqual(code, 202, body)
+        self.wait_idle()
+        self.assertIn("GIT_USER_NAME", ui_env.read_text(encoding="utf-8"))
+        self.assertIn("Real", ui_env.read_text(encoding="utf-8"))
+
+
+class CatalogCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        self.project_dir = d
+        (d / "static").mkdir()
+        (d / "src" / "catalog").mkdir(parents=True)
+        self.catalog_file = d / "src" / "catalog" / "data.catalog"
+        self.log_file = d / "calls.log"
+        self.catalog_file.write_text(json.dumps({
+            "catalog": [{"id": "git", "desc": "git", "type": "config"}],
+            "profiles": [],
+        }))
+        setup = d / "fake-setup.sh"
+        setup.write_text(
+            "#!/usr/bin/env bash\n"
+            "if [[ \"$*\" == *--list* ]]; then\n"
+            f"  printf 'call\\n' >> '{self.log_file}'\n"
+            f"  cat '{self.catalog_file}'\n"
+            "  exit 0\nfi\nexit 0\n")
+        cfg = AppConfig(project_dir=d, static_dir=d / "static",
+                        state_dir=d / "state", port=0, token="tok",
+                        setup_cmd=["bash", str(setup)])
+        self.srv = make_server(cfg)
+        self.thread = threading.Thread(target=self.srv.serve_forever,
+                                       daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.tmp.cleanup()
+
+    def get_catalog(self):
+        req = urllib.request.Request(
+            self.base + "/api/catalog",
+            headers={"Authorization": "Bearer tok"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read().decode())
+
+    def calls(self):
+        try:
+            return len(self.log_file.read_text().splitlines())
+        except OSError:
+            return 0
+
+    def test_catalog_cache_invalidates_on_file_change(self):
+        first = self.get_catalog()
+        self.assertEqual([e["id"] for e in first["catalog"]], ["git"])
+        self.assertEqual(self.calls(), 1)
+        self.get_catalog()
+        self.assertEqual(self.calls(), 1)
+
+        self.catalog_file.write_text(json.dumps({
+            "catalog": [
+                {"id": "git", "desc": "git", "type": "config"},
+                {"id": "jq", "desc": "jq", "type": "package"},
+            ],
+            "profiles": [],
+        }))
+        st = self.catalog_file.stat()
+        os.utime(self.catalog_file,
+                 ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+        second = self.get_catalog()
+        self.assertEqual([e["id"] for e in second["catalog"]], ["git", "jq"])
+        self.assertEqual(self.calls(), 2)
+
+        cfg_dir = self.project_dir / "src" / "config"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "user.env").write_text("GIT_USER_NAME='x'\n")
+        self.get_catalog()
+        self.assertEqual(self.calls(), 3)
+
 
 class SseTests(ServerFixture):
     @classmethod
