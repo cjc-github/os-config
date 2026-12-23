@@ -1,0 +1,962 @@
+# ===========================================================================
+# base.catalog —— 基础软件工具目录（跨平台声明式数据层）
+# ===========================================================================
+#
+# 每个 [工具标识] 段描述一个可安装项目。字段：
+#
+#   type      = package | config      （package=包管理器安装；config=脚本动作）
+#   backend   = apt | npm | snap   （仅 package 必填）
+#   packages  = 后端软件包（空格分隔；apt 可多个）
+#   version   = 版本号（可写 $VAR，从 src/config/versions.env 展开；可留空）
+#   commands  = 安装后应存在的验证命令（空格分隔）
+#   track     = pin | latest          （pin=锁定 version；latest=跟随最新）
+#   deps      = 依赖的工具标识（逗号分隔）
+#   desc      = 一句话说明
+#   group     = 分组名（供 --list 归类显示）
+#
+# 平台相关字段（可选；Windows 引擎 setup.ps1 读取，Bash 引擎忽略其内容）：
+#
+#   platforms      = linux | win | linux,win   （缺省 linux）
+#   win_backend    = winget | npm              （platforms 含 win 且 backend 非 npm 时必填）
+#   win_packages   = winget 包 id（空格分隔；与 apt 包名不同，必须单独声明）
+#   win_commands   = Windows 上的验证命令（缺省回落 commands）
+#
+# 约束：工具标识只允许小写字母、数字、下划线、连字符。
+# 用户通常只需要改 src/profiles/*.conf 选择工具，不需要改本文件。
+# ===========================================================================
+
+# --- 核心依赖 -------------------------------------------------------------
+# Windows 上 CA 根证书由系统自带，用 win_backend=builtin 表示「无需安装」。
+[ca-certificates]
+type=package
+backend=apt
+packages=ca-certificates
+commands=
+track=latest
+deps=
+platforms=linux,win
+win_backend=builtin
+desc=HTTPS CA 根证书
+group=core
+
+[curl]
+type=package
+backend=apt
+packages=curl
+commands=curl
+track=latest
+deps=ca-certificates
+platforms=linux,win
+win_backend=builtin
+win_commands=curl
+desc=HTTP/HTTPS 命令行客户端
+group=core
+
+[wget]
+type=package
+backend=apt
+packages=wget
+commands=wget
+track=latest
+deps=ca-certificates
+platforms=linux,win
+win_backend=winget
+win_packages=JernejSimoncic.Wget
+win_commands=wget
+desc=文件下载工具
+group=core
+
+[gnupg]
+type=package
+backend=apt
+packages=gnupg
+commands=gpg
+track=latest
+deps=
+platforms=linux,win
+win_backend=winget
+win_packages=GnuPG.GnuPG
+win_commands=gpg
+desc=GPG 密钥与签名工具
+group=core
+
+# --- 文件传输 -------------------------------------------------------------
+[lrzsz]
+type=package
+backend=apt
+packages=lrzsz
+commands=rz
+track=latest
+deps=
+desc=ZMODEM rz/sz 文件传输
+group=transfer
+
+[rsync]
+type=package
+backend=apt
+packages=rsync
+commands=rsync
+track=latest
+deps=
+desc=增量文件同步
+group=transfer
+
+# --- 压缩解压 -------------------------------------------------------------
+# zip / unzip 只有 Linux 一条：Windows 不内置这两个命令（winget 里也没有提供
+# zip CLI 的干净包），曾把它们标成 platforms=linux,win + win_backend=builtin，
+# 结果是 install 谎称"系统自带，无需安装"、verify 又永远找不到命令而无法收敛。
+# Windows 上归档由 [7zip]（winget）与系统自带 tar.exe 覆盖，故此处不声明 win。
+[zip]
+type=package
+backend=apt
+packages=zip
+commands=zip
+track=latest
+deps=
+desc=ZIP 压缩
+group=archive
+
+[unzip]
+type=package
+backend=apt
+packages=unzip
+commands=unzip
+track=latest
+deps=
+desc=ZIP 解压
+group=archive
+
+[tar]
+type=package
+backend=apt
+packages=tar
+commands=tar
+track=latest
+deps=
+desc=TAR 归档
+group=archive
+
+[gzip]
+type=package
+backend=apt
+packages=gzip
+commands=gzip
+track=latest
+deps=
+desc=GZIP 压缩解压
+group=archive
+
+[bzip2]
+type=package
+backend=apt
+packages=bzip2
+commands=bzip2
+track=latest
+deps=
+desc=BZIP2 压缩解压
+group=archive
+
+[xz]
+type=package
+backend=apt
+packages=xz-utils
+commands=xz
+track=latest
+deps=
+desc=XZ 压缩解压
+group=archive
+
+[7zip]
+type=package
+backend=apt
+packages=7zip
+commands=7z
+track=latest
+deps=
+platforms=linux,win
+win_backend=winget
+win_packages=7zip.7zip
+win_commands=7z
+desc=7-Zip 压缩解压
+group=archive
+
+[unrar-free]
+type=package
+backend=apt
+packages=unrar-free
+commands=unrar-free
+track=latest
+deps=
+desc=RAR 解压（自由实现）
+group=archive
+
+# --- 网络诊断 -------------------------------------------------------------
+# ping / net-tools / dnsutils / traceroute 在 Windows 上由系统命令提供，
+# 用 win_backend=builtin 表示「系统自带，无需安装」，win_commands 换成 Windows 命令名。
+[ping]
+type=package
+backend=apt
+packages=iputils-ping
+commands=ping
+track=latest
+deps=
+platforms=linux,win
+win_backend=builtin
+win_commands=ping
+desc=网络连通性检查
+group=network
+
+[dnsutils]
+type=package
+backend=apt
+packages=dnsutils
+commands=dig
+track=latest
+deps=
+platforms=linux,win
+win_backend=builtin
+win_commands=nslookup
+desc=DNS 查询与诊断
+group=network
+
+[net-tools]
+type=package
+backend=apt
+packages=net-tools
+commands=netstat
+track=latest
+deps=
+platforms=linux,win
+win_backend=builtin
+win_commands=netstat
+desc=传统网络诊断命令
+group=network
+
+[traceroute]
+type=package
+backend=apt
+packages=traceroute
+commands=traceroute
+track=latest
+deps=
+platforms=linux,win
+win_backend=builtin
+win_commands=tracert
+desc=路由追踪
+group=network
+
+[tcpdump]
+type=package
+backend=apt
+packages=tcpdump
+commands=tcpdump
+track=latest
+deps=
+desc=网络抓包
+group=network
+
+[telnet]
+type=package
+backend=apt
+packages=telnet
+commands=telnet
+track=latest
+deps=
+desc=TCP 端口连通测试
+group=network
+
+[aria2]
+type=package
+backend=apt
+packages=aria2
+commands=aria2c
+track=latest
+deps=
+desc=多协议下载工具
+group=network
+
+# --- 系统管理 -------------------------------------------------------------
+[htop]
+type=package
+backend=apt
+packages=htop
+commands=htop
+track=latest
+deps=
+desc=交互式进程监控
+group=system
+
+[btop]
+type=package
+backend=apt
+packages=btop
+commands=btop
+track=latest
+deps=
+desc=资源监控工具
+group=system
+
+[tree]
+type=package
+backend=apt
+packages=tree
+commands=tree
+track=latest
+deps=
+desc=目录树展示
+group=system
+
+[lsof]
+type=package
+backend=apt
+packages=lsof
+commands=lsof
+track=latest
+deps=
+desc=文件和端口占用查询
+group=system
+
+[jq]
+type=package
+backend=apt
+packages=jq
+commands=jq
+track=latest
+deps=
+platforms=linux,win
+win_backend=winget
+win_packages=jqlang.jq
+win_commands=jq
+desc=JSON 命令行处理
+group=system
+
+[tmux]
+type=package
+backend=apt
+packages=tmux
+commands=tmux
+track=latest
+deps=
+desc=终端会话管理
+group=system
+
+[gnu-screen]
+type=package
+backend=apt
+packages=screen
+commands=screen
+track=latest
+deps=
+desc=GNU Screen 终端会话管理
+group=system
+
+[strace]
+type=package
+backend=apt
+packages=strace
+commands=strace
+track=latest
+deps=
+desc=系统调用跟踪
+group=system
+
+[file]
+type=package
+backend=apt
+packages=file
+commands=file
+track=latest
+deps=
+desc=文件类型识别
+group=system
+
+[ripgrep]
+type=package
+backend=apt
+packages=ripgrep
+commands=rg
+track=latest
+deps=
+platforms=linux,win
+win_backend=winget
+win_packages=BurntSushi.ripgrep.MSVC
+win_commands=rg
+desc=高速文本搜索
+group=system
+
+[fd]
+type=package
+backend=apt
+packages=fd-find
+commands=fdfind
+track=latest
+deps=
+platforms=linux,win
+win_backend=winget
+win_packages=sharkdp.fd
+win_commands=fd
+desc=高速文件查找
+group=system
+
+# --- 文本编辑 -------------------------------------------------------------
+[vim]
+type=package
+backend=apt
+packages=vim
+commands=vim
+track=latest
+deps=
+platforms=linux,win
+win_backend=winget
+win_packages=vim.vim
+win_commands=vim
+desc=Vim 编辑器
+group=editor
+
+[nano]
+type=package
+backend=apt
+packages=nano
+commands=nano
+track=latest
+deps=
+desc=Nano 编辑器
+group=editor
+
+# --- 开发基础 -------------------------------------------------------------
+[gcc]
+type=package
+backend=apt
+packages=build-essential
+commands=gcc
+track=latest
+deps=
+desc=C/C++ 编译工具链
+group=development
+
+[make]
+type=package
+backend=apt
+packages=make
+commands=make
+track=latest
+deps=
+desc=Make 构建工具
+group=development
+
+[cmake]
+type=package
+backend=apt
+packages=cmake
+commands=cmake
+track=latest
+deps=
+desc=CMake 构建工具
+group=development
+
+[ninja]
+type=package
+backend=apt
+packages=ninja-build
+commands=ninja
+track=latest
+deps=
+desc=Ninja 构建工具
+group=development
+
+[pkg-config]
+type=package
+backend=apt
+packages=pkg-config
+commands=pkg-config
+track=latest
+deps=
+desc=编译依赖查询
+group=development
+
+[autoconf]
+type=package
+backend=apt
+packages=autoconf
+commands=autoconf
+track=latest
+deps=
+desc=Autoconf 构建工具
+group=development
+
+[automake]
+type=package
+backend=apt
+packages=automake
+commands=automake
+track=latest
+deps=autoconf
+desc=Automake 构建工具
+group=development
+
+[shellcheck]
+type=package
+backend=apt
+packages=shellcheck
+commands=shellcheck
+track=latest
+deps=
+desc=Shell 静态检查
+group=development
+
+# ===========================================================================
+# 小工具集（opt-in）：安全 / 远程 / 网络诊断 / 系统 / 调试
+# ---------------------------------------------------------------------------
+# 这些条目使用独立分组（security/remote/netutil/systool/devtool），刻意不挂进
+# default/dev 等既有 profile，避免 `install --profile default` 悄悄多装几十个工具。
+# 需要时按分组或单点选择：
+#   ./src/bin/setup.sh install --pick @security
+#   ./src/bin/setup.sh install --pick @netutil,nmap,sshfs
+# 默认仅 Linux（未声明 platforms）。Windows 侧若要支持，先 `winget search <名字>`
+# 核对包 id，再补 win_backend / win_packages / win_commands。
+# ===========================================================================
+
+# --- 网络安全与审计 -------------------------------------------------------
+[nmap]
+type=package
+backend=apt
+packages=nmap
+commands=nmap
+track=latest
+deps=
+desc=网络端口扫描与服务探测
+group=security
+
+[openssl]
+type=package
+backend=apt
+packages=openssl
+commands=openssl
+track=latest
+deps=
+desc=TLS/证书/加解密工具箱
+group=security
+
+[age]
+type=package
+backend=apt
+packages=age
+commands=age
+track=latest
+deps=
+desc=现代文件加密工具（X25519/ChaCha20）
+group=security
+
+[pass]
+type=package
+backend=apt
+packages=pass
+commands=pass
+track=latest
+deps=gnupg
+desc=基于 GPG 的命令行密码管理器
+group=security
+
+[lynis]
+type=package
+backend=apt
+packages=lynis
+commands=lynis
+track=latest
+deps=
+desc=系统安全审计与加固检查
+group=security
+
+[rkhunter]
+type=package
+backend=apt
+packages=rkhunter
+commands=rkhunter
+track=latest
+deps=
+desc=Rootkit 检测
+group=security
+
+[chkrootkit]
+type=package
+backend=apt
+packages=chkrootkit
+commands=chkrootkit
+track=latest
+deps=
+desc=Rootkit 检测（chkrootkit）
+group=security
+
+[nikto]
+type=package
+backend=apt
+packages=nikto
+commands=nikto
+track=latest
+deps=
+desc=Web 服务漏洞扫描
+group=security
+
+[tshark]
+type=package
+backend=apt
+packages=tshark
+commands=tshark
+track=latest
+deps=
+desc=Wireshark 命令行抓包分析
+group=security
+
+[arp-scan]
+type=package
+backend=apt
+packages=arp-scan
+commands=arp-scan
+track=latest
+deps=
+desc=局域网设备发现（ARP 扫描）
+group=security
+
+# --- 远程通信与文件同步 ---------------------------------------------------
+[mosh]
+type=package
+backend=apt
+packages=mosh
+commands=mosh
+track=latest
+deps=openssh-client
+desc=断线续连的 SSH 会话
+group=remote
+
+[sshfs]
+type=package
+backend=apt
+packages=sshfs
+commands=sshfs
+track=latest
+deps=openssh-client
+desc=通过 SSH 挂载远程目录
+group=remote
+
+[autossh]
+type=package
+backend=apt
+packages=autossh
+commands=autossh
+track=latest
+deps=openssh-client
+desc=自动重连的 SSH 隧道
+group=remote
+
+[sshpass]
+type=package
+backend=apt
+packages=sshpass
+commands=sshpass
+track=latest
+deps=
+desc=非交互 SSH 认证（明文密码，慎用）
+group=remote
+
+[lftp]
+type=package
+backend=apt
+packages=lftp
+commands=lftp
+track=latest
+deps=
+desc=FTP/FTPS/SFTP 客户端
+group=remote
+
+[rclone]
+type=package
+backend=apt
+packages=rclone
+commands=rclone
+track=latest
+deps=
+desc=云存储同步（S3/OSS/Drive 等）
+group=remote
+
+[unison]
+type=package
+backend=apt
+packages=unison
+commands=unison
+track=latest
+deps=
+desc=双向文件同步
+group=remote
+
+# --- 网络诊断 -------------------------------------------------------------
+[netcat]
+type=package
+backend=apt
+packages=netcat-openbsd
+commands=nc
+track=latest
+deps=
+desc=端口探测与原始 TCP/UDP 通信
+group=netutil
+
+[socat]
+type=package
+backend=apt
+packages=socat
+commands=socat
+track=latest
+deps=
+desc=万能中继与端口转发
+group=netutil
+
+[mtr]
+type=package
+backend=apt
+packages=mtr-tiny
+commands=mtr
+track=latest
+deps=
+desc=ping 与 traceroute 合体的链路诊断
+group=netutil
+
+[iperf3]
+type=package
+backend=apt
+packages=iperf3
+commands=iperf3
+track=latest
+deps=
+desc=带宽测速
+group=netutil
+
+[whois]
+type=package
+backend=apt
+packages=whois
+commands=whois
+track=latest
+deps=
+desc=域名注册信息查询
+group=netutil
+
+[iftop]
+type=package
+backend=apt
+packages=iftop
+commands=iftop
+track=latest
+deps=
+desc=实时流量监控
+group=netutil
+
+[nethogs]
+type=package
+backend=apt
+packages=nethogs
+commands=nethogs
+track=latest
+deps=
+desc=按进程查看网络流量
+group=netutil
+
+[ethtool]
+type=package
+backend=apt
+packages=ethtool
+commands=ethtool
+track=latest
+deps=
+desc=网卡状态与协商参数
+group=netutil
+
+[httpie]
+type=package
+backend=apt
+packages=httpie
+commands=http
+track=latest
+deps=
+desc=易用的 HTTP 客户端
+group=netutil
+
+# --- 系统小工具 -----------------------------------------------------------
+[ncdu]
+type=package
+backend=apt
+packages=ncdu
+commands=ncdu
+track=latest
+deps=
+desc=交互式磁盘占用分析
+group=systool
+
+[duf]
+type=package
+backend=apt
+packages=duf
+commands=duf
+track=latest
+deps=
+desc=磁盘剩余空间概览
+group=systool
+
+[iotop]
+type=package
+backend=apt
+packages=iotop
+commands=iotop-py
+track=latest
+deps=
+desc=按进程查看磁盘 IO
+group=systool
+
+[sysstat]
+type=package
+backend=apt
+packages=sysstat
+commands=sar.sysstat
+track=latest
+deps=
+desc=系统性能采样（sar/iostat/mpstat）
+group=systool
+
+[fzf]
+type=package
+backend=apt
+packages=fzf
+commands=fzf
+track=latest
+deps=
+desc=终端模糊查找
+group=systool
+
+[zsh]
+type=package
+backend=apt
+packages=zsh
+commands=zsh
+track=latest
+deps=
+desc=Zsh（可配 oh-my-zsh）
+group=systool
+
+[direnv]
+type=package
+backend=apt
+packages=direnv
+commands=direnv
+track=latest
+deps=
+desc=目录级环境变量管理
+group=systool
+
+[moreutils]
+type=package
+backend=apt
+packages=moreutils
+commands=sponge
+track=latest
+deps=
+desc=sponge/ts/vidir 等补充文本工具
+group=systool
+
+[entr]
+type=package
+backend=apt
+packages=entr
+commands=entr
+track=latest
+deps=
+desc=文件变更时触发命令
+group=systool
+
+[parallel]
+type=package
+backend=apt
+packages=parallel
+commands=parallel
+track=latest
+deps=
+desc=GNU 并行执行
+group=systool
+
+[zstd]
+type=package
+backend=apt
+packages=zstd
+commands=zstd
+track=latest
+deps=
+desc=Zstandard 高速压缩
+group=systool
+
+# --- 调试与数据库客户端 ---------------------------------------------------
+[gdb]
+type=package
+backend=apt
+packages=gdb
+commands=gdb
+track=latest
+deps=
+desc=GNU 调试器
+group=devtool
+
+[ltrace]
+type=package
+backend=apt
+packages=ltrace
+commands=ltrace
+track=latest
+deps=
+desc=库函数调用跟踪
+group=devtool
+
+[valgrind]
+type=package
+backend=apt
+packages=valgrind
+commands=valgrind
+track=latest
+deps=
+desc=内存与性能分析
+group=devtool
+
+[sqlite3]
+type=package
+backend=apt
+packages=sqlite3
+commands=sqlite3
+track=latest
+deps=
+desc=SQLite 命令行客户端
+group=devtool
+
+[mysql-client]
+type=package
+backend=apt
+packages=mysql-client
+commands=mysql
+track=latest
+deps=
+desc=MySQL 命令行客户端
+group=devtool
+
+[postgresql-client]
+type=package
+backend=apt
+packages=postgresql-client
+commands=psql
+track=latest
+deps=
+desc=PostgreSQL 命令行客户端
+group=devtool
+
+[redis-tools]
+type=package
+backend=apt
+packages=redis-tools
+commands=redis-cli
+track=latest
+deps=
+desc=Redis 命令行客户端
+group=devtool

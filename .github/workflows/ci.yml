@@ -14,14 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Bash 引擎回归（catalog/profile/graph/state/rollback/后端/引擎/动作/锁/export/doctor）
-        run: ./tests/run.sh
+      - name: Bash 引擎回归（src/catalog/profile/graph/var/state/rollback/后端/引擎/动作/锁/export/doctor）
+        run: ./src/tests/run.sh
 
       - name: Web UI 服务端用例
-        run: python3 -m unittest tests/test_ui_server.py
+        run: python3 -m unittest src/tests/test_ui_server.py
 
       - name: 前端用例
-        run: node --test tests/test_app_js.js
+        run: node --test src/tests/test_app_js.js
 
   # Windows 只跑 Windows 引擎用例：Bash 套件里依赖 POSIX 权限位与符号链接的
   # 用例在 NTFS 上必然失败（属环境差异，非缺陷），全量跑会染红。
@@ -32,5 +32,5 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Windows 引擎用例（setup.ps1 + lib-win + actions-win）
-        run: ./tests/run.sh Windows
+        run: ./src/tests/run.sh Windows
         shell: bash

@@ -2,8 +2,8 @@
 # os-config .gitignore
 # ---------------------------------------------------------------------------
 
-# 运行日志（engine/lib/log.sh 写入 logs/setup-*.log）
-logs/
+# 运行日志与状态（src/engine 写入 var/；整个 var/ 不入库）
+var/
 *.log
 
 # npm 安装产物（npm 后端的全局/本地安装可能产生）
@@ -11,27 +11,20 @@ node_modules/
 **/node_modules/
 */node_modules/
 
-# 运行状态（engine/lib/state.sh 写入 manifest.conf 与 actions/<name>/ 持久备份）
-state/
-state/actions/
-
-# 备份文件（engine/lib/rollback.sh 写入 *.bak.<timestamp>.<pid>）
+# 备份文件（src/engine/lib/rollback.sh 写入 *.bak.<timestamp>.<pid>）
 *.bak
 *.bak.*
 
 # 用户私有配置（敏感信息：代理、token、个人偏好等，不进版本库）
-config/user.env
-config/ui.env
-config/*.local.env
+src/config/user.env
+src/config/ui.env
+src/config/*.local.env
 *.local.env
 
 # export 动词的默认产物（反映本机安装状态，因机器而异）
-profiles/exported.conf
+src/profiles/exported.conf
 
-# Web UI 运行时（ui.sh 写入 state/ui/server.log 与每次运行记录）
-state/ui/
-
-# Python 缓存（ui/*.py 编译产物）
+# Python 缓存（src/ui/*.py 编译产物）
 __pycache__/
 *.pyc
 

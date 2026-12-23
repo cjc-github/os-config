@@ -1,7 +1,7 @@
 # os-config 功能清单（支持项）
 
-> 本文只列**当前已实现**的能力，不包含规划与缺口。两个引擎共用同一份 `catalog/`
-> 与 `profiles/` 数据，行为逐函数对应；能力按平台标注：
+> 本文只列**当前已实现**的能力，不包含规划与缺口。两个引擎共用同一份 `src/catalog/`
+> 与 `src/profiles/` 数据，行为逐函数对应；能力按平台标注：
 > **[双]** = Bash 与 Windows 两端都有，**[Linux]** / **[Windows]** = 平台专属。
 >
 > 现状：Bash 引擎覆盖 Ubuntu 22.04/24.04（amd64/arm64 自动区分镜像源）；
@@ -30,7 +30,7 @@
 - **跨平台字段** [双]：`platforms`（`linux`/`win`/`linux,win`，缺省 `linux`）、`win_backend`、`win_packages`、`win_commands`、`win_version`、`win_artifacts`、`win_deps`、`win_action`
 - **104 个工具/动作条目**，15 个分组：`core`/`transfer`/`archive`/`network`/`system`/`editor`/`development`/`config`/`runtime`/`ai`/`security`/`remote`/`netutil`/`systool`/`devtool`
 - **profile 机制** [双]：`extends` 继承、`@分组` 展开、`backend:包` 内联、token 去重；内置 `minimal`/`ai`/`default`/`dev` 四份
-- **配置分层** [双]：`config/versions.env` → `config/user.env` →（Web UI 场景）`config/ui.env`，后者覆盖前者
+- **配置分层** [双]：`src/config/versions.env` → `src/config/user.env` →（Web UI 场景）`src/config/ui.env`，后者覆盖前者
 - **变量展开** [双]：`$VAR`、`${VAR}`、`${VAR:-默认值}`；`desc`/`group`/`artifacts` 不做展开（避免二次解释）
 - **pin 版本兜底** [双]：`track=pin` 条目的 `version` 一律写成 `${XXX_VERSION:-默认}`，
   配置里把版本变量置空时回落到默认锁定版本；否则空值会让 catalog 整体加载失败，
@@ -87,7 +87,7 @@
 - 只监听本机（127.0.0.1/localhost），每次启动生成一次性 token；未带 token 的请求一律 401
 - catalog 浏览：分组展示、每组标题右侧「全选/全不选」一键切换（只作用于当前搜索过滤后可见的条目）、搜索/过滤、按条目勾选
 - profile 预设一键填入；adhoc 内联条目（`backend:包`）添加与校验
-- 参数面板：配置项实时编辑、密钥类字段一键清除开关；改动写入 `config/ui.env`（权限 0600）
+- 参数面板：配置项实时编辑、密钥类字段一键清除开关；改动写入 `src/config/ui.env`（权限 0600）
 - 计划预览：dry-run 结果渲染（将执行的动作与顺序）
 - 执行与观测：实时事件流、按工具分组的日志区、日志复制/下载、按工具与阶段定位日志
 - 结果表：每项状态（ok/planned/skipped/failed）汇总；失败时展示回滚横幅
