@@ -1,23 +1,26 @@
 # os-config
 
-声明式的开发环境初始化脚本：用**清单（profile）**选择要装什么，用**五动词**驱动软件与配置的完整生命周期。
+声明式的开发环境初始化脚本：用**清单（profile）**选择要装什么，用**五动词**驱动软件与配置的完整生命周期，并提供 `export` / `doctor` 辅助动词（共七动词）。
 
 ```text
 选择清单  →  依赖闭包  →  install / update / remove / verify / status
 ```
 
 > 当前实现的引擎：**Ubuntu 22.04 / 24.04**（amd64 与 arm64 自动区分镜像源）
-> 与 **Windows 10/11**（PowerShell 5.1+，`setup.ps1`）。
-> 两个引擎共用同一份 `src/catalog/` 与 `src/profiles/` 数据，平台差异只体现在后端与动作实现里。
+> 与 **Windows 10/11**（PowerShell 5.1+，`src/bin/setup.ps1`）。
+> 两个引擎与 Web UI 共用同一份 `src/deployments/*.json` 部署数据（生成 `var/db/os-config.db`），平台差异只体现在后端与动作实现里。
 
 ## 快速开始
 
 ```bash
 cp src/config/user.env.example src/config/user.env   # 可选：本机参数
+./src/bin/bootstrap.sh                               # 加载 src/deployments/*.json → var/db/os-config.db
 ./src/bin/setup.sh --list                            # 看 catalog 工具与可用 profile
 ./src/bin/setup.sh --dry-run                         # 默认 profile=default，只打印计划
 ./src/bin/setup.sh install --profile minimal         # 真正安装
 ```
+
+> 需要 Python 3.10+（含标准库 `sqlite3`）：CLI 数据层、Web UI 与 JSON 校验/建库共用。
 
 定向执行：
 
@@ -32,48 +35,64 @@ cp src/config/user.env.example src/config/user.env   # 可选：本机参数
 
 ## 三个概念
 
-### 1. catalog —— 声明“有什么”
+### 1. deployments JSON + SQLite —— 声明“有什么、怎么部署”
 
-`src/catalog/*.catalog` 是纯数据文件（INI 分组 + `key=value`），描述每个工具是什么、由谁安装、依赖谁。引擎不认识任何具体工具名，只读这份数据。
+`src/deployments/` 是唯一事实来源：
 
-```ini
-[cmake]
-type=package
-backend=apt
-packages=cmake
-commands=cmake
-group=development
-desc=CMake 构建工具
+- `catalog.json`：工具目录（工具 id、安装后端/动作、依赖、平台差异字段等）
+- `minimal.json` / `default.json` / `dev.json` / `ai.json`：内置部署清单（profile）
 
-[git]
-type=config
-action=git
-deps=git-cli
-artifacts=$HOME/.gitconfig
-group=config
-desc=配置 git 身份与代理
+`src/db/build.py` 会严格校验这些 JSON，再用 Python 标准库 `sqlite3` 原子生成 `var/db/os-config.db`。`git clone` 后执行 `./src/bin/bootstrap.sh`；未执行时 `setup.sh` / `ui.sh` 也会检测数据库缺失或 JSON 变更并自动重建。
+
+```json
+{
+  "schema_version": 1,
+  "kind": "catalog",
+  "tools": {
+    "cmake": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "cmake",
+      "commands": "cmake",
+      "group": "development",
+      "desc": "CMake 构建工具"
+    },
+    "git": {
+      "type": "config",
+      "action": "git",
+      "deps": ["git-cli"],
+      "artifacts": ["~/.gitconfig"],
+      "group": "config",
+      "desc": "配置 git 身份与代理"
+    }
+  }
+}
 ```
 
-- `type=package`：交给后端适配器（`apt` / `npm` / `snap`）。
+- `type=package`：交给后端适配器（`apt` / `npm` / `snap`，Windows 侧 `winget` / `builtin` / `npm`）。
 - `type=config`：交给配置动作脚本（`action=<名字>` → `src/engine/actions/<名字>.sh`），并用 `artifacts` 声明它写出的文件，供 `status` 与 `remove` 使用。
-- 字段值支持 `$VAR`、`${VAR}`、`${VAR:-默认值}` 展开（`desc` / `group` 是文案，不展开），例如 `packages=${CLAUDE_CODE_PKG:-@anthropic-ai/claude-code}`。
+- 字段值支持 `$VAR`、`${VAR}`、`${VAR:-默认值}` 展开（`desc` / `group` 是文案，不展开），例如 `packages: "${CLAUDE_CODE_PKG:-@anthropic-ai/claude-code}"`。
+- JSON 校验在构建数据库时完成：非法 schema / id、未知字段、重复工具或部署名、非法 backend/track、缺失的 packages/action、指向不存在工具的 `deps`、Windows 平台字段缺失，都会直接报错并保留旧数据库不做半成品写入。
 
-字段校验在 `catalog_validate` 中完成：非法 id、未知字段、重复字段、非法的 backend/track、缺失的 packages/action、指向不存在工具的 `deps`，都会在加载阶段直接报错。
+### 2. deployment —— 声明“要什么”
 
-### 2. profile —— 声明“要什么”
+每份 `src/deployments/<name>.json` 是一份部署清单，可以继承：
 
-`src/profiles/*.conf` 是一份选择清单，可以继承：
-
-```ini
-[default]
-desc=默认环境
-extends=minimal
-tools=@archive, @transfer, proxy, nodejs, @ai, syslog, nosuspend
+```json
+{
+  "schema_version": 1,
+  "kind": "deployment",
+  "name": "default",
+  "desc": "默认环境：最小集 + 归档/传输 + 代理 + Node + AI CLI + 日志",
+  "extends": "minimal",
+  "tools": ["@archive", "@transfer", "proxy", "nodejs", "@ai", "syslog", "nosuspend"]
+}
 ```
 
 - `tools` 支持三种写法：工具 id、`@分组`、`后端:包`（内联注册，无需改 catalog）。内联 id 的规则（包名转小写、非法字符换 `-`、去掉首尾 `-`）在 CLI、引擎与 Web UI 三处保持一致。
 - `extends` 会先并入父清单的全部工具，再追加自己的（按顺序去重）。
 - 内置四份清单：`minimal` → `default` → `dev` 逐层扩展，`ai` 单独一套。
+- `export` 导出的 `src/deployments/exported.json` 也是同样的 deployment JSON 格式。
 
 ### 3. 七动词 —— 声明“做什么”
 
@@ -95,10 +114,10 @@ tools=@archive, @transfer, proxy, nodejs, @ai, syslog, nosuspend
 
 | 参数 | 说明 |
 |---|---|
-| `--profile <名>` | 使用 `src/profiles/` 中的清单 |
+| `--profile <名>` | 使用 `src/deployments/` 中的部署清单 |
 | `--pick <a,b,@组,apt:jq>` | 临时指定选择 |
 | `--all` | 选择 catalog 中全部工具 |
-| `--list` | 列出 catalog 与 profile，然后退出 |
+| `--list` | 列出 catalog 工具与部署清单，然后退出 |
 | `--json` | 与 `--list` 连用，输出 JSON（供 Web UI 读取） |
 | `--dry-run` | 只打印计划，不写盘 |
 | `--force` | 忽略幂等判断，强制重做 |
@@ -115,16 +134,17 @@ tools=@archive, @transfer, proxy, nodejs, @ai, syslog, nosuspend
 
 ```bash
 # 旧机器
-./src/bin/setup.sh export                        # → src/profiles/exported.conf
-# 把 src/config/user.env 与 src/profiles/exported.conf 拷到新机器（参数按导出注释核对）
+./src/bin/setup.sh export                        # → src/deployments/exported.json
+# 把 src/config/user.env 与 src/deployments/exported.json 拷到新机器（参数按导出 params 核对）
 
 # 新机器
+./src/bin/bootstrap.sh                           # 加载 JSON 生成 var/db/os-config.db
 ./src/bin/setup.sh doctor                        # 先体检，确认 sudo/磁盘/网络都正常
 ./src/bin/setup.sh install --profile exported    # 按导出清单安装
 ./src/bin/setup.sh verify --fix --profile exported   # 兜底：校验并自动修复偏差
 ```
 
-`export` 会扫描 catalog，把实际已安装的 package 与清单里已记录的 config 写成一份 profile（默认 `src/profiles/exported.conf`，已 gitignore）；生效参数写在文件末尾的注释里，供新机器核对 `src/config/user.env`。
+`export` 会扫描 catalog，把实际已安装的 package 与清单里已记录的 config 写成一份 deployment JSON（默认 `src/deployments/exported.json`，已 gitignore）；生效参数写在 JSON 的 `params` 字段里，供新机器核对 `src/config/user.env`。
 
 ## 重要默认值
 
@@ -156,7 +176,7 @@ tools=@archive, @transfer, proxy, nodejs, @ai, syslog, nosuspend
 
 ## Web UI
 
-`ui.sh` 在本机启动一个只监听 `127.0.0.1` 的网页界面：勾选工具、修改参数、预览计划，并查看逐行日志与每项结果。
+`src/bin/ui.sh` 在本机启动一个只监听 `127.0.0.1` 的网页界面：勾选工具、修改参数、预览计划，并查看逐行日志与每项结果。
 
 ```bash
 ./src/bin/ui.sh                       # 启动并自动打开浏览器
@@ -178,59 +198,61 @@ tools=@archive, @transfer, proxy, nodejs, @ai, syslog, nosuspend
 ## 目录结构
 
 ```text
-setup.sh                 唯一入口（七动词）
-setup.ps1                Windows 引擎入口（动词与选择参数同 setup.sh）
-ui.sh                    Web UI 启动器（Linux，本机回环 + 一次性 token）
-ui.ps1                   Web UI 启动器（Windows 原生）
-src/ui/                      Web UI 服务与静态资源（Python 标准库）
-  server.py              HTTP/SSE 服务、运行编排（按平台选 setup.sh/setup.ps1）
-  schema.py              参数白名单、adhoc id、路径与文件名校验
-  static/                index.html / app.js / style.css
-src/catalog/                 声明式数据层：base.catalog、config.catalog
-src/profiles/                选择清单：minimal/default/dev/ai（exported.conf 由 export 生成，gitignore）
-src/engine/
-  lib/catalog.sh         目录加载与校验
-  lib/profile.sh         清单解析、继承、tokens 解析
-  lib/graph.sh           依赖闭包与拓扑/逆序
-  lib/backends.sh        后端适配器（apt/npm/snap）
-  lib/engine.sh          七动词编排器
-  lib/doctor.sh          doctor 动词：环境体检
-  lib/export.sh          export 动词：扫描本机状态导出 profile
-  lib/events.sh          结构化事件（JSONL，供 Web UI 实时日志）
-  lib/list_json.sh       src/catalog/profile 的 JSON 序列化
-  lib/state.sh           var/state/manifest.conf 清单读写 + 并发锁
-  lib/rollback.sh        备份/回滚/临时文件
-  lib/log.sh             终端 + 文件日志（脱敏）
-  lib/util.sh            配置加载、步骤、重试、sudo、代理、nvm
-  actions/*.sh           配置动作：mirrors/proxy/git/ssh/syslog/nosuspend/nodejs
-  lib-win/*.ps1          Windows 引擎库（上面 lib/*.sh 的逐函数移植）
-  actions-win/*.ps1      Windows 配置动作：proxy/git/ssh/nodejs
-var/state/                   运行时状态（manifest + 每动作持久备份 + .lock）
-src/tests/run.sh             不依赖 Bats 的回归测试（含 Windows 引擎用例，有 PowerShell 才跑）
+src/                      项目源码与数据
+  bin/                    可执行入口
+    setup.sh              唯一入口（七动词）
+    setup.ps1             Windows 引擎入口（动词与选择参数同 setup.sh）
+    ui.sh                 Web UI 启动器（Linux，本机回环 + 一次性 token）
+    ui.ps1                Web UI 启动器（Windows 原生）
+    bootstrap.sh          加载部署 JSON → 生成 SQLite（Linux）
+    bootstrap.ps1         Windows 对应入口
+  db/                     数据层构建与查询
+    schema.sql            SQLite 表结构
+    core.py               JSON 校验、建库、查询
+    build.py              构建/校验命令行入口
+    query.py              引擎/UI 数据导出
+  engine/                 配置引擎
+    lib/*.sh              catalog/deployment/graph/后端/状态/回滚/日志/编排等 Bash 库
+    actions/*.sh          配置动作：mirrors/proxy/git/ssh/syslog/nosuspend/nodejs
+    lib-win/*.ps1         Windows 引擎库（lib/*.sh 的逐函数移植）
+    actions-win/*.ps1     Windows 配置动作：proxy/git/ssh/nodejs
+  ui/                     Web UI 服务与静态资源（Python 标准库）
+    server.py             HTTP/SSE 服务、运行编排（按平台选 src/bin/setup.sh 或 src/bin/setup.ps1）
+    schema.py             参数白名单、adhoc id、路径与文件名校验
+    static/               index.html / app.js / style.css
+  deployments/            JSON 源数据（唯一事实来源）
+    catalog.json          工具目录
+    minimal.json / default.json / dev.json / ai.json   内置部署清单
+    exported.json         export 生成（gitignore）
+  config/                 参数模板与默认版本：user.env.example、versions.env
+  demos/                  独立网页 Demo（card-game-demo / yezixi-demo，不依赖引擎）
+  tests/                  回归测试：run.sh（Bash）、test_ui_server.py、test_db.py、test_app_js.js、test_demos.js
+var/                      运行时数据（gitignore）
+  db/os-config.db         JSON 生成的 SQLite 数据库
+  logs/                   运行日志
+  state/                  清单、每动作持久备份与 .lock
+docs/                     设计文档与功能清单：DESIGN.md、FEATURES.md
 .github/workflows/ci.yml  CI：ubuntu 全套，windows 跑 Windows 引擎用例
-docs/DESIGN.md           详细设计
-docs/FEATURES.md         功能清单（当前已支持的能力，按平台标注）
-var/logs/                    运行时日志（.gitignore 忽略）
 ```
 
-catalog 条目用 `platforms=linux|win|linux,win` 标注适用平台，并用 `win_backend` /
+deployments/catalog.json 的条目用 `platforms`（如 `["linux","win"]`）标注适用平台，并用 `win_backend` /
 `win_packages` / `win_commands` / `win_artifacts` 描述 Windows 侧的差异
-（例如 `[dnsutils]` 在 Linux 上装 `dnsutils` 验 `dig`，在 Windows 上验 `nslookup`）。
-未声明 `platforms` 的条目只在 Linux 生效，Windows 引擎会打印"不适用于当前平台"后跳过。
+（例如 `dnsutils` 在 Linux 上装 `dnsutils` 验 `dig`，在 Windows 上验 `nslookup`）。
+未声明 `platforms` 的条目默认 `["linux"]`，Windows 引擎会打印"不适用于当前平台"后跳过。
 
 ## 自测
 
 ```bash
-./src/tests/run.sh            # Bash 回归用例，断言 src/catalog/profile/graph/var/state/rollback/后端/引擎/动作/并发锁/export/doctor/Web UI
+./src/tests/run.sh            # Bash 回归用例，断言 catalog/profile/graph/state/rollback/后端/引擎/动作/并发锁/export/doctor/Web UI
 ./src/tests/run.sh graph      # 只跑显示名或用例函数名里含 graph 的用例
-python3 -m unittest discover -s tests -p 'test_*.py' -v   # Web UI 服务端用例
-node --test src/tests/test_app_js.js                          # 前端用例
+python3 -m unittest src/tests/test_ui_server.py src/tests/test_db.py -v   # Web UI + 数据层用例
+node --test src/tests/test_app_js.js src/tests/test_demos.js      # 前端与 Demo 数据用例
 ```
 
 过滤条件匹配不到任何用例时返回非零，不会出现“跑了 0 个用例却显示通过”。
 
 Windows 引擎同样有回归覆盖：`export 产物可被 profile 解析器读回`、
-`export 产物不破坏同目录其它 profile`、`Windows 导出的 profile 可读回`、
+`export 产物不破坏同目录其它部署清单`、`Windows 导出的部署清单可读回`、
 `Windows 命令探测不把别名当已安装`、`Windows list --json 的 artifacts 展开`、
 `Windows rollback 事件带 restored 列表`、`Windows catalog 缺 win_backend 报错可读`、
 `Windows config 动作真的被分派`、`Windows 空口令下 ssh-keygen 可用`、
@@ -248,7 +270,7 @@ Bash 侧对应新增 `内联条目不被平台门跳过`（--pick backend:pkg �
 python3/node，在 Windows 的 Git Bash 上必然失败——那是环境差异而非缺陷，
 套件会按平台把它们记为 `skip` 并在总计里单独计数，不会染红。
 
-CI（`.github/workflows/ci.yml`）：ubuntu 跑全套 + Web UI 服务端 + 前端；
+CI（`.github/workflows/ci.yml`）：ubuntu 跑全套 + Web UI 服务端 + 前端/Demo + 静态语法检查；
 windows 跑 Windows 引擎用例。
 
 测试全部在临时目录中进行：`HOME`、`STATE_DIR`、`PATH` 都被重定向，`apt-get`/`snap`/`npm`/`sudo`/`fuser`/`ping`/`ip` 均为 fake，不会改动宿主机 `/etc`。

@@ -220,7 +220,7 @@ def _pick_ids(pick: list[str]) -> list[str]:
 def _catalog_fingerprint(project_dir: Path) -> tuple:
     """catalog/profile/config 输入文件的 mtime+size 指纹，用于缓存失效。"""
     parts: list[tuple] = []
-    for sub, pattern in (("catalog", "*.catalog"), ("profiles", "*.conf")):
+    for sub, pattern in (("deployments", "*.json"),):
         directory = project_dir / "src" / sub
         try:
             files = sorted(p for p in directory.glob(pattern) if p.is_file())
@@ -1452,6 +1452,16 @@ def main(argv: list[str] | None = None) -> int:
     generated = not token
     if generated:
         token = secrets.token_urlsafe(32)
+
+    deployments_dir = project_dir / "src" / "deployments"
+    if deployments_dir.is_dir():
+        try:
+            sys.path.insert(0, str(project_dir / "src"))
+            from db import core as db_core
+            db_core.ensure_db(deployments_dir, project_dir / "var" / "db" / "os-config.db")
+        except Exception as exc:
+            print(f"deployment DB init failed: {exc}", file=sys.stderr)
+            return 1
 
     config = AppConfig(
         project_dir=project_dir,

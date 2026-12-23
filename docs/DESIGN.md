@@ -1,8 +1,8 @@
 # os-config 项目设计
 
 > 状态：v7.1（2026-10-21）。架构从“平台 + 模块三件套”重构为“声明式 catalog + 无状态引擎 + 七动词”。
-> 当前实现两套引擎：Ubuntu 22.04/24.04 的 Bash 引擎（`setup.sh` + `src/engine/lib/`、`src/engine/actions/`）
-> 与 Windows 10/11 的 PowerShell 引擎（`setup.ps1` + `src/engine/lib-win/`、`src/engine/actions-win/`）。
+> 当前实现两套引擎：Ubuntu 22.04/24.04 的 Bash 引擎（`src/bin/setup.sh` + `src/engine/lib/`、`src/engine/actions/`）
+> 与 Windows 10/11 的 PowerShell 引擎（`src/bin/setup.ps1` + `src/engine/lib-win/`、`src/engine/actions-win/`）；两个引擎与 Web UI 共用同一份 SQLite 数据层。
 > 两者共用同一份 catalog 与 profile 数据，逐函数对应。本文以仓库现有代码为准。
 
 ## 一、目标和边界
@@ -15,15 +15,15 @@
 4. 执行七动词之一：`install` / `update` / `remove` / `verify` / `status` / `export` / `doctor`。
 5. 汇总成功、跳过、失败，并在失败时回滚本次写操作。
 
-设计目标：新增一个工具**只改数据**（`src/catalog/*.catalog`）或**只加一个动作脚本**，不需要动引擎。
+设计目标：新增一个工具**只改数据**（`src/deployments/catalog.json` 或部署 JSON，bootstrap 重建 DB）或**只加一个动作脚本**，不需要动引擎。
 
 ### 与旧架构的差异（v6 → v7）
 
 | 维度 | v6 | v7 |
 |---|---|---|
 | 平台 | `platforms/<族>/` 目录 + `detect.sh` | 单引擎，架构差异下沉到后端/动作内部 |
-| 工具描述 | 每模块 `module.conf` + `install.sh` + `verify.sh` | `src/catalog/*.catalog` 数据文件 |
-| 选择 | `src/config/base-tools.conf` + `--module` | `src/profiles/*.conf` + `--pick`/`--all` |
+| 工具描述 | 每模块 `module.conf` + `install.sh` + `verify.sh` | `src/deployments/catalog.json` → SQLite |
+| 选择 | `config/base-tools.conf` + `--module` | `src/deployments/*.json` + `--pick`/`--all` |
 | 动词 | `install` / `verify` 两种 | `install`/`update`/`remove`/`verify`/`status`/`export`/`doctor` 七种 |
 | 后端 | 各模块自己写 apt/npm 命令 | 统一适配器 `apt`/`npm`/`snap` |
 | 状态 | 一次性 `.backups` manifest | `var/state/manifest.conf` + 每动作持久备份 + `.lock` 并发锁 |
@@ -31,117 +31,105 @@
 ## 二、目录结构
 
 ```text
-setup.sh                    入口：解析动词与选择 → engine_run / doctor_run / export_run
-ui.sh                       Web UI 启动器（本机回环 + 一次性 token）
-src/ui/                         Web UI 服务（Python 标准库）与静态资源
-src/catalog/
-  base.catalog              系统与工具类的 package/config 条目
-  config.catalog            配置类条目
-src/profiles/
-  minimal.conf  default.conf  dev.conf  ai.conf     # 仓库自带
-  exported.conf             export 动词的默认产物（gitignore）
-src/engine/
-  lib/log.sh                终端+文件日志、脱敏、权限
-  lib/util.sh               配置加载、run_step、重试、sudo、apt 锁、代理推导、nvm
-  lib/rollback.sh           备份/回滚/trap/临时文件
-  lib/state.sh              manifest、var/state/actions/<name>/、并发锁 .lock
-  lib/catalog.sh            catalog 解析、校验、变量/artifacts 展开、内联注册
-  lib/profile.sh            profile 解析、继承、tokens 解析、resolve
-  lib/graph.sh              依赖闭包、拓扑排序、逆序、dependents
-  lib/backends.sh           apt / npm / snap 适配器
-  lib/engine.sh             七动词编排器（含 verify --fix）
-  lib/doctor.sh             doctor 动词：环境体检
-  lib/export.sh             export 动词：扫描本机状态导出 profile
-  lib/events.sh             结构化事件（JSONL，供 Web UI 实时日志）
-  lib/list_json.sh          src/catalog/profile 的 JSON 序列化
-  actions/
-    mirrors.sh proxy.sh git.sh ssh.sh syslog.sh nosuspend.sh nodejs.sh
-var/state/
-  manifest.conf             已记录工具的产物清单
-  actions/<name>/           跨运行的持久备份（如 mirrors 的原源文件）
-  .lock                     写运行独占锁（pid 文件）
-src/tests/run.sh                回归测试
-docs/DESIGN.md              本文
+src/
+  bin/
+    setup.sh                  入口：解析动词与选择 → engine_run / doctor_run / export_run
+    setup.ps1                 Windows 引擎入口（动词与选择参数同 setup.sh）
+    ui.sh                     Web UI 启动器（本机回环 + 一次性 token）
+    ui.ps1                    Web UI 启动器（Windows 原生）
+    bootstrap.sh/.ps1         加载 src/deployments/*.json → 生成 SQLite
+  db/
+    schema.sql                SQLite 表结构（meta/tools/deps/artifacts/deployments）
+    core.py                   JSON 校验、原子建库、查询
+    build.py                  构建/校验命令行
+    query.py                  给 Bash/PowerShell 引擎导出数据
+  ui/                         Web UI 服务（Python 标准库）与静态资源
+  engine/
+    lib/log.sh                终端+文件日志、脱敏、权限
+    lib/util.sh               配置加载、run_step、重试、sudo、apt 锁、代理推导、nvm、Python DB 调用
+    lib/rollback.sh           备份/回滚/trap/临时文件
+    lib/state.sh              manifest、var/state/actions/<name>/、并发锁 .lock
+    lib/catalog.sh            从 SQLite 加载 catalog、变量/artifacts 展开、内联注册
+    lib/profile.sh            从 SQLite 加载部署清单、extends 继承、tokens 解析、resolve
+    lib/graph.sh              依赖闭包、拓扑排序、逆序、dependents
+    lib/backends.sh           apt / npm / snap 适配器
+    lib/engine.sh             七动词编排器（含 verify --fix）
+    lib/doctor.sh             doctor 动词：环境体检
+    lib/export.sh             export 动词：扫描本机状态导出部署 JSON
+    lib/events.sh             结构化事件（JSONL，供 Web UI 实时日志）
+    lib/list_json.sh          catalog/profile 的 JSON 序列化
+    actions/
+      mirrors.sh proxy.sh git.sh ssh.sh syslog.sh nosuspend.sh nodejs.sh
+    lib-win/*.ps1             Windows 引擎库（lib/*.sh 的逐函数移植）
+    actions-win/
+      proxy.ps1 git.ps1 ssh.ps1 nodejs.ps1
+  deployments/
+    catalog.json              工具目录（package/config 条目）
+    minimal.json default.json dev.json ai.json     # 内置部署清单
+    exported.json             export 默认产物（gitignore）
+  config/                     参数模板与默认版本：versions.env、user.env.example
+  demos/                      独立网页 Demo（非引擎依赖）
+  tests/run.sh                回归测试（另有 test_ui_server.py/test_db.py/test_app_js.js/test_demos.js）
+var/                          运行时数据（gitignore）
+  db/os-config.db             由部署 JSON 生成的 SQLite 数据库
+  logs/                       运行日志
+  state/
+    manifest.conf             已记录工具的产物清单
+    actions/<name>/           跨运行的持久备份（如 mirrors 的原源文件）
+    .lock                     写运行独占锁（pid 文件）
+docs/DESIGN.md                本文
 ```
 
-## 三、数据层：catalog
+## 三、数据层：deployments JSON → SQLite
 
-### 条目类型
+### 源文件（唯一事实来源）
 
-`type=package`——由包管理器安装：
+`src/deployments/*.json` 分两类：
 
-```ini
-[cmake]
-type=package
-backend=apt              # apt | npm | snap
-packages=cmake           # 空格分隔
-commands=cmake           # verify 时须可用的命令
-track=latest             # latest | pin
-version=                 # track=pin 时的精确版本
-deps=                    # 空格分隔的工具 id
-group=development
-desc=CMake 构建工具
+- `kind: "catalog"`（`catalog.json`）：`tools` 对象按工具 id 排列，字段对应旧 catalog 的 `type/backend/packages/version/commands/track/deps/desc/group/action/artifacts/sudo/platforms/win_*`。`deps`/`artifacts`/`platforms`/`win_deps`/`win_artifacts` 为字符串数组，`sudo` 为布尔值。
+- `kind: "deployment"`（`minimal.json`/`default.json`/`dev.json`/`ai.json`/`exported.json`）：`name/desc/extends/tools`（必要时 `params` 元数据）。
+
+每份 JSON 顶层必须有 `schema_version: 1` 与 `kind`。
+
+### 校验与建库（`src/db/build.py`）
+
+```text
+src/deployments/*.json
+  → core.load_sources() 严格校验（schema/id/字段类型/backend/track/action/deps/win_*）
+  → core.build_db() 写入临时 SQLite
+  → 原子 os.replace() → var/db/os-config.db
 ```
 
-`type=config`——由动作脚本配置：
-
-```ini
-[git]
-type=config
-action=git               # src/engine/actions/git.sh
-deps=git-cli
-artifacts=$HOME/.gitconfig   # 每行一个；支持 $VAR 展开
-group=config
-desc=配置 git 身份与代理
-```
-
-### 通用字段
-
-| 字段 | 适用 | 说明 |
-|---|---|---|
-| `type` | 必填 | `package` / `config` |
-| `backend` | package | `apt` / `npm` / `snap`，须在 `BACKEND_SUPPORTED` 中 |
-| `packages` | package | 非空 |
-| `action` | config | 非空，对应 `src/engine/actions/<action>.sh` |
-| `commands` | 选填 | verify 校验命令可用性 |
-| `track` | 选填 | `latest`（默认）/ `pin` |
-| `version` | 选填 | `track=pin` 时使用 |
-| `deps` | 选填 | 空格分隔，必须指向已定义工具 |
-| `artifacts` | 选填 | 空格分隔的产物路径，支持 `~` / `$VAR`；必须列全动作真正写出的文件，否则 `status` 与 Web UI 的产物清单会漏 |
-| `group` | 选填 | `@组名` 展开依据；内联注册的为 `adhoc` |
-| `desc` | 选填 | `--list` 展示 |
-| `sudo` | 选填 | config 类是否需要提权（package 类由 backend 推断） |
-
-### 校验规则（`catalog_validate`）
-
-加载任一文件后立即校验，任一条不满足即加载失败：
-
-- 分组头只能是 `[id]`，id 匹配 `^[a-z0-9][a-z0-9_-]*$`；
-- 未知字段、重复字段、`key=value` 之外的裸行一律拒绝；
-- `type` 必须是 `package` 或 `config`；
-- `package`：`backend` 必须受支持（`apt`/`npm`/`snap`），`packages` 非空；
-- `config`：`action` 非空；
-- `track` 只能是 `latest` / `pin`；`track=pin` 时必须有 `version`；
-- 所有 `deps` 必须能在最终 catalog 中找到。
-
-`catalog_load <dir>` 按文件名排序加载目录下所有 `*.catalog`，最后统一校验。
+- id 匹配 `^[a-z0-9][a-z0-9_-]*$`；`type` 必须是 `package` 或 `config`。
+- `package`：`backend` 必须在 `apt/npm/snap/winget/builtin`；`packages` 非空；`platforms` 含 `win` 时必须能映射到 `winget/builtin/npm`（winget 需 `win_packages`）。
+- `config`：`action` 非空且匹配 `^[a-z][a-z0-9_-]*$`（会拼进动作脚本路径）。
+- `track` 只能 `latest` / `pin`；`pin` 必须有 `version`（模板值如 `${CLAUDE_CODE_VERSION:-2.1.228}`）。
+- 所有 `deps`/`win_deps` 必须指向已定义工具；重复工具 id、重复部署名、未知字段、非法平台/控制字符一律拒绝。
+- 数据库表：`meta`（`schema_version`/`source_hash`/`built_at`）、`tools`、`tool_deps`、`tool_artifacts`、`deployments`、`deployment_tools`。
+- `--ensure` 按源 JSON 内容哈希判断是否重建；`bootstrap.sh/.ps1` 显式构建；`setup.sh`、`ui.sh` 启动时自动检测并重建。构建失败不会破坏已有数据库。
+- 部署清单损坏时引擎仍可退回 `--catalog-only` 加载工具目录（`--pick`/`--all` 可用），但 `--profile`/默认清单不可用。
 
 ### 变量与产物展开
 
-- `catalog_expand_vars`：支持 `$VAR` / `${VAR}` / `${VAR:-默认值}`（未定义或为空时取默认值）；未定义变量展开为空，并保护位置参数 `$1`。`desc` / `group` 是文案字段，不做展开。
-- `catalog_expand_artifacts <id>`：展开变量并把行首 `~` 换算为 `$HOME`，每行输出一个路径。artifacts **只在使用时展开一次**（catalog 加载时不展开），否则路径里再出现的 `$` 会被二次解释。
+- `catalog_expand_vars`（Bash/PowerShell 各自实现，行为一致）：支持 `$VAR` / `${VAR}` / `${VAR:-默认值}`；未定义/为空取默认值；`desc` / `group` 不展开。DB 中保存原始模板，引擎加载时按当前环境展开。
+- `catalog_expand_artifacts <id>`：展开变量并把行首 `~` 换算为 `$HOME`，每行输出一个路径；artifacts 只在使用时展开一次，避免二次解释。
+- 数据库通过 `src/db/query.py` 导出：Bash 用 `\x1f` 分隔的 TSV，PowerShell/UI 用 JSON。
 
 ### 内联（adhoc）注册
 
 `--pick apt:jq` 会调用 `catalog_define_adhoc <id> <backend> <packages> <commands> [desc]` 临时注册条目，`group=adhoc`、`track=latest`。已定义的同名 id 直接返回 0（幂等，不覆盖 catalog 定义）。
 
-## 四、选择层：profile
+## 四、选择层：deployment
 
-```ini
-[default]
-desc=默认环境
-extends=minimal
-tools=@archive, @transfer, proxy, nodejs, @ai, syslog, nosuspend
+```json
+{
+  "schema_version": 1,
+  "kind": "deployment",
+  "name": "default",
+  "desc": "默认环境",
+  "extends": "minimal",
+  "tools": ["@archive", "@transfer", "proxy", "nodejs", "@ai", "syslog", "nosuspend"]
+}
 ```
 
 - `tools` token 三种形态：工具 id；`@分组`；`后端:包`（内联注册）。
@@ -207,7 +195,7 @@ engine_run <verb> <id...>
 - 非 `--keep-going` 时首个失败即中断（由 trap 触发整体回滚）。
 - `--keep-going` 时继续跑完，最终仍返回非零；引擎本身不触发回滚。
 - 动作可以用返回码 `100` 表示「skipped」（例如 `nodejs` 卸载时用户拒绝、`syslog` 卸载时没有 sudo 权限），引擎会把它计入「跳过」而不是「成功」或「失败」。
-- `--fix` 与 `--dry-run` 同时给出时不修复（dry-run 优先），setup.sh 会给出提示。
+- `--fix` 与 `--dry-run` 同时给出时不修复（dry-run 优先），src/bin/setup.sh 会给出提示。
 
 ### remove 的依赖提示
 
@@ -218,7 +206,7 @@ engine_run <verb> <id...>
 
 ### Web UI 的动词映射
 
-Web UI 走的是同一套引擎命令（`setup.sh <动词> --pick ...`），五个**与选择相关**的动词全部可达：
+Web UI 走的是同一套引擎命令（`src/bin/setup.sh <动词> --pick ...`），五个**与选择相关**的动词全部可达：
 
 | UI | 命令 | 说明 |
 |---|---|---|
@@ -236,7 +224,7 @@ Web UI 走的是同一套引擎命令（`setup.sh <动词> --pick ...`），五�
 
 - `_engine_needs_sudo`：package 类的 `apt`/`snap` 视为需要提权；config 类看 `sudo=1`。
 - `_engine_is_write_verb`：`install`/`update`/`remove` 是写动词。
-- setup.sh 的 `_needs_write_lock`：`install`/`update`/`remove`，以及 `verify --fix`（非 dry-run）需要写锁。
+- src/bin/setup.sh 的 `_needs_write_lock`：`install`/`update`/`remove`，以及 `verify --fix`（非 dry-run）需要写锁。
 
 ## 七、后端适配器
 
@@ -354,13 +342,13 @@ SSH 服务端不再由布尔开关控制：`openssh-server` 是 catalog 里的�
 
 - 每个用例在 `( ... )` 子 shell 中运行，`HOME`/`STATE_DIR`/`STATE_FILE`/`LOG_FILE`/`PATH` 全部指向临时目录。
 - `sudo`/`fuser`/`ip`/`ping`/`apt-get`/`dpkg-query`/`dpkg`/`npm`/`node`/`snap`/`ssh-keygen`/`curl` 均为 fake，不会改动宿主机。
-- 覆盖：语法、真实 catalog 加载与关键字段、变量/artifacts 展开（含 `${VAR:-默认值}`、desc 不展开、artifacts 只展开一次）、非法输入拒绝、adhoc 幂等、profile 解析与继承、依赖闭包/逆序、state 权限与并发锁（取放/不误删他人锁/清理残留）、rollback 六种路径（含 sudo 不可用不删文件、备份失败可重试）、util/IPv4/sudo、`with_retry`、代理推导、日志脱敏、semver/命令校验/后端分派、apt/npm/snap 五动词、引擎（install/update/remove/verify/status/dry-run/no-sudo/失败/keep-going/status 回退/缺动作/未知动词、remove 时提示选集外的已安装依赖方、verify --fix 修复后复验与 dry-run 不修复）、动作脚本接口完整性（apply/remove/verify/status 四动词齐备）、mirrors/nodejs/nosuspend/ssh 辅助函数、proxy 写入/幂等/重写/移除、nodejs 卸载被拒绝算 skipped 与卸载还原 npm 配置、nosuspend 按原值还原、syslog 无 sudo 仍清用户级残留与 verify 查 bat 软链、export（生成/空状态/文件名即 profile 名）、doctor（跑完全部检查/提示清单产物缺失）、`--fix` 与 `--output` 的参数组合校验、内联 id 去首尾短横、废弃配置键有提示、`setup.sh` 入口参数。
+- 覆盖：语法、真实 catalog 加载与关键字段、变量/artifacts 展开（含 `${VAR:-默认值}`、desc 不展开、artifacts 只展开一次）、非法输入拒绝、adhoc 幂等、profile 解析与继承、依赖闭包/逆序、state 权限与并发锁（取放/不误删他人锁/清理残留）、rollback 六种路径（含 sudo 不可用不删文件、备份失败可重试）、util/IPv4/sudo、`with_retry`、代理推导、日志脱敏、semver/命令校验/后端分派、apt/npm/snap 五动词、引擎（install/update/remove/verify/status/dry-run/no-sudo/失败/keep-going/status 回退/缺动作/未知动词、remove 时提示选集外的已安装依赖方、verify --fix 修复后复验与 dry-run 不修复）、动作脚本接口完整性（apply/remove/verify/status 四动词齐备）、mirrors/nodejs/nosuspend/ssh 辅助函数、proxy 写入/幂等/重写/移除、nodejs 卸载被拒绝算 skipped 与卸载还原 npm 配置、nosuspend 按原值还原、syslog 无 sudo 仍清用户级残留与 verify 查 bat 软链、export（生成/空状态/文件名即 profile 名）、doctor（跑完全部检查/提示清单产物缺失）、`--fix` 与 `--output` 的参数组合校验、内联 id 去首尾短横、废弃配置键有提示、`src/bin/setup.sh` 入口参数。
 
 ## 十五、export 与 doctor
 
-### export —— 把本机状态导出为 profile
+### export —— 把本机状态导出为 deployment JSON
 
-`src/engine/lib/export.sh`，动词 `export`，不需要选择，只读（唯一写的是输出的 profile 文件）。
+`src/engine/lib/export.sh`，动词 `export`，不需要选择，只读（唯一写的是输出的部署 JSON 文件）。
 
 ```text
 export_run
@@ -368,26 +356,25 @@ export_run
   │    ├─ type=config → state_has <id>（清单里有即视为已应用）
   │    └─ type=package → _engine_tool_installed <id>（问后端）
   ├─ 全空 → 提示先 install 或用 --pick，返回 1
-  └─ 按 catalog 原始顺序写 <EXPORT_OUTPUT>：
-       ├─ 头注释：生成时间、用法、参数提示
-       ├─ [名] desc / extends= / tools=…（名取自输出文件名）
-       └─ 尾注释：21 个生效参数的当前值（空值标为 <未设置，走默认值>）
+  └─ 按 catalog 原始顺序写 <EXPORT_OUTPUT>（deployment JSON）：
+       ├─ schema_version/kind/name/desc/extends/tools
+       └─ params：生效参数（供新机器核对 src/config/user.env）
 ```
 
-- 默认输出 `src/profiles/exported.conf`（已 gitignore，因机器而异）；`--output <路径>` 可改名，profile 名取自文件名。
-- 只导出工具选择，**不导出参数**——参数属于 `src/config/user.env`，写在注释里供人工核对，避免把代理、邮箱这类本机信息固化进可提交文件。
+- 默认输出 `src/deployments/exported.json`（已 gitignore，因机器而异）；`--output <路径>` 可改名，profile 名取自文件名。
+- 只导出工具选择；参数放在 `params` 里仅供人工核对，默认产物已 gitignore，避免把代理、邮箱这类本机信息固化进可提交文件。
 - 新机器复刻：`install --profile exported` → `verify --fix --profile exported` 兜底收敛。
 
 ### doctor —— 环境体检
 
-`src/engine/lib/doctor.sh`，动词 `doctor`，不需要选择，纯只读，不走 catalog 分派（`setup.sh` 在选择解析之前直接调用 `doctor_run`）。
+`src/engine/lib/doctor.sh`，动词 `doctor`，不需要选择，纯只读，不走 catalog 分派（`src/bin/setup.sh` 在选择解析之前直接调用 `doctor_run`）。
 
 十项检查，每项结论为 通过 / 需关注（warn，不影响退出码）/ 未通过（fail）：
 
 | 检查 | 判定 |
 |---|---|
 | catalog | 条目数为 0 → fail |
-| profiles | 为空 → warn（只能用 --pick/--all） |
+| deployments | 为空 → warn（只能用 --pick/--all） |
 | sudo | `sudo -n true` 通过 → ok；sudo 存在但免密不可用 → warn；无 sudo → fail |
 | disk | 根分区剩余 <512MB → fail；<2GB → warn |
 | apt-lock | `fuser` 能占到 dpkg 锁 → fail |
@@ -397,21 +384,21 @@ export_run
 | manifest | 清单记录的产物路径消失 → warn，提示用 `verify --fix` |
 | state | `var/state/` 权限不是 700 → warn |
 
-有 fail 则 `doctor_run` 返回 1（setup.sh 退出码 1），全 ok/warn 返回 0。网络检查都带超时（5s 连接 / 10s 整体），不会长时间卡住。
+有 fail 则 `doctor_run` 返回 1（src/bin/setup.sh 退出码 1），全 ok/warn 返回 0。网络检查都带超时（5s 连接 / 10s 整体），不会长时间卡住。
 
 ## 十六、扩展
 
-**加一个软件**：在 `src/catalog/*.catalog` 加一个 `[id]` 条目（package），必要时把它加入某个 profile 的 `tools`。
+**加一个软件**：在 `src/deployments/catalog.json` 的 `tools` 加一个条目（package），必要时把它加入某个部署 JSON 的 `tools`，然后运行 `./src/bin/bootstrap.sh`（或等 setup/ui 自动重建 DB）。
 
-**加一个配置**：写 `src/engine/actions/<name>.sh`，实现四个动词函数（apply/remove/verify/status），然后在 catalog 里加 `type=config` 条目并声明 `artifacts`。
+**加一个配置**：写 `src/engine/actions/<name>.sh`，实现四个动词函数（apply/remove/verify/status），然后在 `src/deployments/catalog.json` 里加 `"type": "config"` 条目并声明 `artifacts`。
 
-**加一个后端**：实现 `_backend_<name>_<verb>` 五个函数，登记 `BACKEND_SUPPORTED`，并在 `catalog_validate` 的允许列表中同步。
+**加一个后端**：实现 `_backend_<name>_<verb>` 五个函数，登记 `BACKEND_SUPPORTED`，并同步 `src/db/core.py` 的后端白名单与 PowerShell 白名单。
 
 **加一项体检**：在 `src/engine/lib/doctor.sh` 里写 `_doctor_<check>` 函数（0=ok / 1=fail / 2=warn），在 `doctor_run` 里用 `_doctor_check` 登记一行。
 
-**加一个平台**：实现对应引擎（Windows 为 `setup.ps1` + `src/engine/lib-win/`），复用同一套 catalog 与 profile 数据；平台差异只体现在后端与动作实现中。
+**加一个平台**：实现对应引擎（Windows 为 `src/bin/setup.ps1` + `src/engine/lib-win/`），复用同一套 catalog 与 profile 数据；平台差异只体现在后端与动作实现中。
 
-Windows 引擎已按上述方式落地，跨平台字段约定见 `src/engine/lib/catalog.sh` 文件头与 `src/catalog/base.catalog`
+Windows 引擎已按上述方式落地，跨平台字段约定见 `src/db/core.py` 与 `src/deployments/catalog.json`
 的字段说明：`platforms` 缺省 `linux`，未声明的条目在 Windows 上被平台门跳过（rc 100）。
 `win_*` 字段由 Windows 引擎读取，Bash 引擎只解析不校验——跨平台白名单（winget/builtin）
 只在 Windows 侧有意义，在 Linux 侧校验会逼迫它认识自己不实现的后端。

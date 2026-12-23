@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "deployment",
+  "name": "dev",
+  "desc": "完整开发环境：默认集 + 编译工具链 + 网络诊断 + 系统工具 + 编辑器",
+  "extends": "default",
+  "tools": [
+    "@development",
+    "@network",
+    "@system",
+    "@editor"
+  ]
+}

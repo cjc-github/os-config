@@ -30,6 +30,9 @@
 
 Set-StrictMode -Version 2.0
 
+# Python DB 辅助输出的中文错误与 JSON 按 UTF-8 解码
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+
 # ---------------------------------------------------------------------------
 # 模块级可变状态（对应 Bash 侧的进程全局变量）
 # ---------------------------------------------------------------------------
@@ -94,6 +97,67 @@ function Test-DictHasKey {
     return $Dictionary.ContainsKey($Key)
   }
   return $false
+}
+
+$script:DbPythonExe = ''
+$script:DbPythonArgs = @()
+
+function Find-DbPython {
+  if (-not [string]::IsNullOrEmpty($script:DbPythonExe)) { return $true }
+  $candidates = @(
+    @{ Exe = 'python3'; Args = @() },
+    @{ Exe = 'python';  Args = @() },
+    @{ Exe = 'py';      Args = @('-3') }
+  )
+  foreach ($cand in $candidates) {
+    $cmd = Get-Command $cand.Exe -ErrorAction SilentlyContinue
+    if ($null -eq $cmd) { continue }
+    try {
+      $checkArgs = @($cand.Args) + @('-c', 'import sqlite3')
+      $null = & $cand.Exe @checkArgs 2>$null
+      if ($LASTEXITCODE -eq 0) {
+        $script:DbPythonExe = $cand.Exe
+        $script:DbPythonArgs = @($cand.Args)
+        return $true
+      }
+    } catch { }
+  }
+  return $false
+}
+
+function Invoke-DbPythonText {
+  param([Parameter(Mandatory=$true)][string[]]$Arguments)
+  if (-not (Find-DbPython)) {
+    Write-ErrorLog '需要 Python 3（含 sqlite3）来加载部署 JSON / 读取数据库'
+    return $null
+  }
+  try {
+    $callArgs = @($script:DbPythonArgs) + @($Arguments)
+    $out = & $script:DbPythonExe @callArgs 2>$null
+  } catch {
+    Write-ErrorLog ("Python 调用失败：{0}" -f $_.Exception.Message)
+    return $null
+  }
+  if ($LASTEXITCODE -ne 0) { return $null }
+  return (($out | Out-String).Trim())
+}
+
+function Invoke-DbPythonStep {
+  param([Parameter(Mandatory=$true)][string[]]$Arguments)
+  if (-not (Find-DbPython)) { return 1 }
+  try {
+    $callArgs = @($script:DbPythonArgs) + @($Arguments)
+    $out = & $script:DbPythonExe @callArgs 2>&1
+  } catch {
+    Write-ErrorLog ("Python 调用失败：{0}" -f $_.Exception.Message)
+    return 1
+  }
+  $rc = $LASTEXITCODE
+  if ($rc -ne 0) {
+    $detail = (($out | Out-String).Trim())
+    if (-not [string]::IsNullOrEmpty($detail)) { Write-ErrorLog $detail }
+  }
+  return $rc
 }
 
 function Test-FileContains {
@@ -423,9 +487,9 @@ function Import-UserConfig {
   if ($script:UserConfigLoaded) { return }
   $script:UserConfigLoaded = $true
   $files = @(
-    (Join-Path $ProjectDir 'src\config\versions.env'),
-    (Join-Path $ProjectDir 'src\config\user.env'),
-    (Join-Path $ProjectDir 'src\config\ui.env')
+    (Join-Path $ProjectDir 'src\src\config\versions.env'),
+    (Join-Path $ProjectDir 'src\src\config\user.env'),
+    (Join-Path $ProjectDir 'src\src\config\ui.env')
   )
   foreach ($f in $files) {
     if (-not (Test-Path -LiteralPath $f)) { continue }

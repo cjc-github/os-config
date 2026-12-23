@@ -35,6 +35,26 @@ _warn_deprecated_config() {
 load_user_config
 
 # ---------------------------------------------------------------------------
+# 数据层 Python 辅助：加载部署 JSON / 生成并查询 SQLite
+# 两个引擎与 Web UI 共用同一份 src/db/{build,query}.py，保证行为一致。
+# ---------------------------------------------------------------------------
+db_python_run() {
+  local py
+  for py in python3 python; do
+    if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sqlite3' >/dev/null 2>&1; then
+      "$py" "$@"
+      return $?
+    fi
+  done
+  if command -v py >/dev/null 2>&1 && py -3 -c 'import sqlite3' >/dev/null 2>&1; then
+    py -3 "$@"
+    return $?
+  fi
+  log_error "需要 Python 3（含 sqlite3）来加载部署 JSON / 读取数据库"
+  return 127
+}
+
+# ---------------------------------------------------------------------------
 # 命令存在性 / 文本判断
 # ---------------------------------------------------------------------------
 cmd_exists() { command -v "$1" >/dev/null 2>&1; }

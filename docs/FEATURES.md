@@ -1,7 +1,7 @@
 # os-config 功能清单（支持项）
 
-> 本文只列**当前已实现**的能力，不包含规划与缺口。两个引擎共用同一份 `src/catalog/`
-> 与 `src/profiles/` 数据，行为逐函数对应；能力按平台标注：
+> 本文只列**当前已实现**的能力，不包含规划与缺口。两个引擎共用同一份 `src/deployments/` JSON 数据
+> （构建为 `var/db/os-config.db`），行为逐函数对应；能力按平台标注：
 > **[双]** = Bash 与 Windows 两端都有，**[Linux]** / **[Windows]** = 平台专属。
 >
 > 现状：Bash 引擎覆盖 Ubuntu 22.04/24.04（amd64/arm64 自动区分镜像源）；
@@ -24,8 +24,11 @@
 | 提权开关：`--no-sudo`（Linux）/ `--no-elevate`（Windows，接受 `--no-sudo` 别名） | [双] |
 | 退出码约定：0 成功；1 有失败项；2 参数或数据错误；100 = skipped（不进退出码） | [双] |
 
-## 二、数据层（catalog 与 profile）
+## 二、数据层（deployments JSON 与 SQLite）
 
+- **JSON 唯一事实来源** [双]：`src/deployments/catalog.json` + `minimal/default/dev/ai.json` 部署清单；clone 后由 `src/bin/bootstrap.sh/.ps1`（或首次 setup/ui）校验并生成 `var/db/os-config.db`（SQLite），两个引擎与 Web UI 共用
+- **严格 JSON 校验** [双]：`schema_version`/`kind`、id、字段类型、backend/track/action、deps 引用、Windows 字段完整性；原子建库失败不破坏旧库
+- **export 产物** [双]：写出 deployment JSON（`src/deployments/exported.json` 或 `--output`），可被两端解析器读回
 - **catalog 条目字段** [双]：`type`、`backend`、`packages`、`version`、`commands`、`track`、`deps`、`desc`、`group`、`action`、`artifacts`、`sudo`
 - **跨平台字段** [双]：`platforms`（`linux`/`win`/`linux,win`，缺省 `linux`）、`win_backend`、`win_packages`、`win_commands`、`win_version`、`win_artifacts`、`win_deps`、`win_action`
 - **104 个工具/动作条目**，15 个分组：`core`/`transfer`/`archive`/`network`/`system`/`editor`/`development`/`config`/`runtime`/`ai`/`security`/`remote`/`netutil`/`systool`/`devtool`
@@ -82,8 +85,8 @@
 
 ## 七、Web UI
 
-- 启动器双平台：`ui.sh`（Linux）/ `ui.ps1`（Windows 原生）；服务端按平台自动
-  选择引擎（Windows 上跑 `setup.ps1`，其余跑 `setup.sh`），上层无需区分
+- 启动器双平台：`src/bin/ui.sh`（Linux）/ `src/bin/ui.ps1`（Windows 原生）；服务端按平台自动
+  选择引擎（Windows 上跑 `src/bin/setup.ps1`，其余跑 `src/bin/setup.sh`），上层无需区分
 - 只监听本机（127.0.0.1/localhost），每次启动生成一次性 token；未带 token 的请求一律 401
 - catalog 浏览：分组展示、每组标题右侧「全选/全不选」一键切换（只作用于当前搜索过滤后可见的条目）、搜索/过滤、按条目勾选
 - profile 预设一键填入；adhoc 内联条目（`backend:包`）添加与校验

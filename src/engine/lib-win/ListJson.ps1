@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  src/engine/lib-win/ListJson.ps1 —— src/catalog/profile 的 JSON 序列化
+  src/engine/lib-win/ListJson.ps1 —— catalog/profile 的 JSON 序列化
   （src/engine/lib/list_json.sh 的移植）
 .DESCRIPTION
   输出结构与 Bash 版一致，供 Web UI 的 /api/catalog 直接消费。

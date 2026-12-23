@@ -3,7 +3,7 @@
 .SYNOPSIS
   src/engine/lib-win/Profile.ps1 —— profile 解析（src/engine/lib/profile.sh 的移植）
 .DESCRIPTION
-  把 src/profiles/*.conf 解析进 PROF_* 映射，并支持 extends 继承、
+  把 SQLite 中的 deployments 解析进 PROF_* 映射，并支持 extends 继承、
   tools token 三种形态（工具 id / @分组 / 后端:包）的解析。
 
   内联 id 生成规则必须与 src/engine/lib/profile.sh、src/ui/schema.py 的
@@ -28,88 +28,77 @@ function Reset-Profile {
 }
 
 function Import-ProfileFile {
-  <# profile_load_file 的移植 #>
+  <# 解析单份 deployment JSON（export 产物） #>
   param([Parameter(Mandatory=$true)][string]$Path)
-
   if (-not (Test-Path -LiteralPath $Path)) {
     Write-ErrorLog ("profile 文件不存在：{0}" -f $Path); return $false
   }
-
-  $name = ''
-  $lineNo = 0
-  $seen = @{}
-
-  try { $lines = Get-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop }
-  catch { Write-ErrorLog ("无法读取 profile 文件：{0}" -f $Path); return $false }
-
-  foreach ($raw in $lines) {
-    $lineNo++
-    $hashIdx = $raw.IndexOf('#')
-    if ($hashIdx -ge 0) { $line = $raw.Substring(0, $hashIdx) } else { $line = $raw }
-    $line = $line.Trim()
-    if ($line -eq '') { continue }
-
-    if ($line -match '^\[([^\]]+)\]$') {
-      $name = $Matches[1].Trim()
-      if ($name -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_-]*$') {
-        Write-ErrorLog ("profile 非法名字：{0}:{1}（{2}）" -f $Path, $lineNo, $name); return $false
-      }
-      if ((Test-DictHasKey -Dictionary $script:PROF_DESC -Key $name)) {
-        Write-ErrorLog ("profile 重复定义：{0}（{1}:{2}）" -f $name, $Path, $lineNo); return $false
-      }
-      $script:PROF_ORDER.Add($name)
-      $script:PROF_DESC[$name] = ''
-      $script:PROF_EXTENDS[$name] = ''
-      $script:PROF_TOOLS[$name] = ''
-      $seen = @{}
-      continue
-    }
-
-    if ($name -eq '') {
-      Write-ErrorLog ("profile 键值出现在任何 [名字] 段之前：{0}:{1}" -f $Path, $lineNo); return $false
-    }
-    $eq = $line.IndexOf('=')
-    if ($eq -lt 0) {
-      Write-ErrorLog ("profile 格式错误：{0}:{1}（应为 key=value）" -f $Path, $lineNo); return $false
-    }
-    $key = $line.Substring(0, $eq).Trim()
-    $value = $line.Substring($eq + 1).Trim()
-
-    if ((Test-DictHasKey -Dictionary $seen -Key $key)) {
-      Write-ErrorLog ("profile 键重复：{0}:{1}（{2}.{3}）" -f $Path, $lineNo, $name, $key); return $false
-    }
-    $seen[$key] = $true
-
-    switch ($key) {
-      'desc'    { $script:PROF_DESC[$name] = $value }
-      'extends' { $script:PROF_EXTENDS[$name] = $value }
-      'tools'   { $script:PROF_TOOLS[$name] = $value }
-      default {
-        Write-ErrorLog ("profile 未知字段：{0}:{1}（{2}.{3}）" -f $Path, $lineNo, $name, $key); return $false
-      }
-    }
+  $queryPy = Join-Path $script:ProjectDir 'src\db\query.py'
+  $json = Invoke-DbPythonText -Arguments @($queryPy, '--profile-file', $Path, '--format', 'json')
+  if ($null -eq $json) {
+    Write-ErrorLog ("profile JSON 无法解析：{0}" -f $Path); return $false
   }
+  try { $d = $json | ConvertFrom-Json } catch {
+    Write-ErrorLog ("profile JSON 无法解析：{0}（{1}）" -f $Path, $_.Exception.Message); return $false
+  }
+  $name = [string]$d.name
+  if (Test-DictHasKey -Dictionary $script:PROF_DESC -Key $name) {
+    Write-ErrorLog ("profile 重复定义：{0}（{1}）" -f $name, $Path); return $false
+  }
+  $script:PROF_ORDER.Add($name)
+  $script:PROF_DESC[$name] = [string]$d.desc
+  $script:PROF_EXTENDS[$name] = [string]$d.extends
+  $script:PROF_TOOLS[$name] = [string]$d.tools
   return $true
 }
 
 function Import-Profile {
-  <# profile_load <dir>：加载目录下全部 *.conf #>
+  <# 从 SQLite（由 src/deployments/*.json 生成）加载部署清单 #>
   param([string]$Dir)
 
-  if ([string]::IsNullOrEmpty($Dir)) { $Dir = (Join-Path $script:ProjectDir 'src\profiles') }
+  if (-not [string]::IsNullOrEmpty($Dir)) {
+    $script:DEPLOYMENTS_DIR = $Dir
+    $envDb = [Environment]::GetEnvironmentVariable('OS_CONFIG_DB')
+    $defaultDir = Join-Path $script:ProjectDir 'src\deployments'
+    if (-not [string]::IsNullOrEmpty($envDb)) {
+      $script:DB_FILE = $envDb
+    } elseif (-not $Dir.Equals($defaultDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+      $script:DB_FILE = (Join-Path $Dir 'os-config.db')
+    }
+  }
   Reset-Profile
-  if (-not (Test-Path -LiteralPath $Dir -PathType Container)) {
-    Write-WarnLog ("profiles 目录不存在：{0}" -f $Dir)
+  $sourceDir = Get-DeploymentsDir
+  $dbPath = Get-DbFilePath
+  if (-not (Test-Path -LiteralPath $sourceDir -PathType Container)) {
+    Write-WarnLog ("部署目录不存在：{0}" -f $sourceDir)
     return $false
   }
-  $files = @(Get-ChildItem -LiteralPath $Dir -File -Filter '*.conf' -ErrorAction SilentlyContinue |
-             Sort-Object -Property Name)
-  if ($files.Count -eq 0) {
-    Write-WarnLog 'profiles 目录为空'
+  $buildPy = Join-Path $script:ProjectDir 'src\db\build.py'
+  $queryPy = Join-Path $script:ProjectDir 'src\db\query.py'
+  $rc = Invoke-DbPythonStep -Arguments @($buildPy, '--ensure', '--quiet', '--source-dir', $sourceDir, '--db', $dbPath)
+  if ($rc -ne 0) {
+    Write-ErrorLog '部署 JSON 加载/数据库生成失败'
     return $false
   }
-  foreach ($f in $files) {
-    if (-not (Import-ProfileFile -Path $f.FullName)) { return $false }
+  $json = Invoke-DbPythonText -Arguments @($queryPy, '--db', $dbPath, '--table', 'deployments', '--format', 'json')
+  if ($null -eq $json) {
+    Write-ErrorLog ("无法读取数据库：{0}" -f $dbPath)
+    return $false
+  }
+  try { $items = @($json | ConvertFrom-Json) } catch {
+    Write-ErrorLog ("数据库部署数据解析失败：{0}" -f $_.Exception.Message)
+    return $false
+  }
+  if ($items.Count -eq 0) {
+    Write-WarnLog "部署目录为空：$sourceDir"
+    return $false
+  }
+  foreach ($d in $items) {
+    $name = [string]$d.name
+    $script:PROF_ORDER.Add($name)
+    $script:PROF_DESC[$name] = [string]$d.desc
+    $script:PROF_EXTENDS[$name] = [string]$d.extends
+    $script:PROF_TOOLS[$name] = [string]$d.tools
   }
   return $true
 }
@@ -176,7 +165,7 @@ function ConvertTo-AdhocId {
 function Register-CliProfile {
   <#
     对应 setup.sh 里 --pick 的处理：把 --pick 当成一个临时 profile "cli"。
-    必须先 Reset-Profile 再登记，否则会与磁盘上的 src/profiles/*.conf 混在一起。
+    必须先 Reset-Profile 再登记，否则会与磁盘上的 deployments 混在一起。
   #>
   param([Parameter(Mandatory=$true)][string]$Pick)
   Reset-Profile

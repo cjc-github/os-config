@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# src/engine/lib/export.sh —— 导出当前机器状态为 profile（export 动词）
+# src/engine/lib/export.sh —— 导出当前机器状态为部署 JSON（export 动词）
 # ---------------------------------------------------------------------------
 # 用途：换机器复刻。扫描 catalog，把已安装的 package 与已记录的 config
-#       汇总成一个可直接使用的 src/profiles/*.conf，并附上导出时的生效参数
-#       （写在注释里，供新机器核对 src/config/user.env）。
+#       汇总成一份可直接使用的 src/deployments/exported.json，并附带导出时
+#       生效的参数（供新机器核对 src/config/user.env）。
 # 不要加 set -e。
 # ---------------------------------------------------------------------------
 
-EXPORT_OUTPUT="${EXPORT_OUTPUT:-$PROJECT_DIR/src/profiles/exported.conf}"
+EXPORT_OUTPUT="${EXPORT_OUTPUT:-$PROJECT_DIR/src/deployments/exported.json}"
 
-# _export_params —— 输出当前生效参数（注释形式，供人工核对）
-_export_params() {
-  printf '#\n# —— 导出时的生效参数（复制到新机器的 src/config/user.env）——\n'
-  local key val
+_export_params_json() {
+  local first=1 key val
+  printf '{'
   for key in MIRROR_APT_URL MIRROR_APT_PORTS_URL MIRROR_SKIP_APT \
              MIRROR_SKIP_APT_UPDATE APT_UPGRADE \
              PROXY_ENABLED PROXY_HOST PROXY_PORT PROXY_TEST_URL \
@@ -20,19 +19,19 @@ _export_params() {
              GIT_USER_NAME GIT_USER_EMAIL SSH_KEY_TYPE JOURNALD_MAX_USE \
              NODE_VERSION NODE_LTS_MAJOR NVM_VERSION NPM_REGISTRY; do
     val="${!key-}"
-    if [[ -n "$val" ]]; then
-      printf '#   %s=%s\n' "$key" "$val"
-    else
-      printf '#   %s=<未设置，走默认值>\n' "$key"
-    fi
+    [[ -n "$val" ]] || continue
+    (( first )) || printf ','
+    first=0
+    printf '"%s":"%s"' "$(json_escape "$key")" "$(json_escape "$val")"
   done
+  printf '}'
 }
 
-# export_run —— 扫描 catalog 并写出 profile
+# export_run —— 扫描 catalog 并写出部署 JSON
 export_run() {
   local -a installed=() config_ids=()
   local id
-  log_section "export：把当前机器状态导出为 profile"
+  log_section "export：把当前机器状态导出为部署清单"
 
   for id in "${CAT_ORDER[@]}"; do
     if [[ "${CAT_TYPE[$id]}" == config ]]; then
@@ -67,26 +66,23 @@ export_run() {
   mkdir -p -- "$(dirname -- "$EXPORT_OUTPUT")" \
     || { log_error "无法创建目录：$(dirname -- "$EXPORT_OUTPUT")"; return 1; }
 
-  local tmp
+  local base profile_name tmp
+  base="$(basename -- "$EXPORT_OUTPUT")"
+  profile_name="${base%.json}"
+  [[ "$profile_name" == "$base" ]] && profile_name="${base%.conf}"
   tmp="$(mktemp "${EXPORT_OUTPUT}.XXXXXX")" \
     || { log_error "无法创建临时文件"; return 1; }
 
   {
-    printf '# ===========================================================================\n'
-    printf '# %s —— 由 ./src/bin/setup.sh export 生成\n' "$(basename -- "$EXPORT_OUTPUT")"
-    printf '# 生成时间：%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')"
-    printf '# 用法：./src/bin/setup.sh install --profile %s\n' "$(basename -- "${EXPORT_OUTPUT%.conf}")"
-    printf '#\n'
-    printf '# 本文件只含工具选择。参数不会写进 profile，请把新机器的\n'
-    printf '# src/config/user.env 按下方注释核对一遍。\n'
-    printf '# ===========================================================================\n'
-    printf '\n'
-    printf '[%s]\n' "$(basename -- "${EXPORT_OUTPUT%.conf}")"
-    printf 'desc=由 export 生成（%s 项）\n' "${#ordered[@]}"
-    printf 'extends=\n'
-    printf 'tools=%s\n' "$(_export_join "${ordered[@]}")"
-    printf '\n'
-    _export_params
+    printf '{\n'
+    printf '  "schema_version": 1,\n'
+    printf '  "kind": "deployment",\n'
+    printf '  "name": "%s",\n' "$(json_escape "$profile_name")"
+    printf '  "desc": "由 export 生成（%s 项）",\n' "${#ordered[@]}"
+    printf '  "extends": "",\n'
+    printf '  "tools": %s,\n' "$(json_string_array "${ordered[@]}")"
+    printf '  "params": %s\n' "$(_export_params_json)"
+    printf '}\n'
   } >"$tmp" || { rm -f -- "$tmp"; log_error "写入失败：$tmp"; return 1; }
 
   chmod 644 -- "$tmp" 2>/dev/null || true
@@ -97,21 +93,12 @@ export_run() {
   fi
 
   log_ok "已导出 ${#ordered[@]} 项 → $EXPORT_OUTPUT"
-  log_info "新机器复刻：cp src/config/user.env.example src/config/user.env（按导出注释填）"
-  log_info "            ./src/bin/setup.sh install --profile $(basename -- "${EXPORT_OUTPUT%.conf}")"
+  log_info "新机器复刻：cp src/config/user.env.example src/config/user.env（按导出参数核对）"
+  log_info "            ./src/bin/setup.sh install --profile $profile_name"
   printf '\n%s\n' "导出的 profile（${#ordered[@]} 项）："
   local item
   for item in "${ordered[@]}"; do
     printf '  %-14s %s\n' "$item" "${CAT_DESC[$item]:-}"
   done
   return 0
-}
-
-# _export_join —— 逗号+空格拼接，供 profile 解析
-_export_join() {
-  local out="" i
-  for i in "$@"; do
-    out+="${out:+, }$i"
-  done
-  printf '%s\n' "$out"
 }

@@ -2,7 +2,7 @@
 # os-config .gitignore
 # ---------------------------------------------------------------------------
 
-# 运行日志与状态（src/engine 写入 var/；整个 var/ 不入库）
+# 运行日志与状态（src/engine 写入 var/logs、var/state；整个 var/ 不入库）
 var/
 *.log
 
@@ -22,9 +22,9 @@ src/config/*.local.env
 *.local.env
 
 # export 动词的默认产物（反映本机安装状态，因机器而异）
-src/profiles/exported.conf
+src/deployments/exported.json
 
-# Python 缓存（src/ui/*.py 编译产物）
+# Python 缓存（src/ui、src/tests 下的 .py 编译产物）
 __pycache__/
 *.pyc
 

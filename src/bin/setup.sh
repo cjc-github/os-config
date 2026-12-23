@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # setup.sh —— os-config 唯一入口
 # ---------------------------------------------------------------------------
-# 职责：解析参数 → 加载 src/catalog/profile → 解析出工具标识 → 交给 engine 编排。
-# 本文件不含任何具体工具知识；功能全在 src/engine/ 与 src/catalog/ 中。
+# 职责：解析参数 → 加载 catalog/profile → 解析出工具标识 → 交给 engine 编排。
+# 本文件不含任何具体工具知识；功能全在 src/engine/ 与 catalog/ 中。
 # 不要加 set -e（失败要可控汇总与回滚，不能中途静默退出）。
 # ---------------------------------------------------------------------------
 set -uo pipefail
@@ -78,7 +78,7 @@ os-config —— 声明式软件与配置管理（选择清单 + 七动词）
   doctor    环境体检（sudo/磁盘/apt 锁/网络/清单一致性），只读
 
 选择（三选一，默认使用 profile "default"；export/doctor 不需要选择）：
-  --profile <名字>          使用 src/profiles/ 中的配置清单
+  --profile <名字>          使用 src/deployments/ 中的部署清单
   --pick <a,b,@组,apt:jq>   临时指定；支持 @分组 与 后端:包 内联写法
   --all                     选择 catalog 中全部工具
 
@@ -103,7 +103,7 @@ os-config —— 声明式软件与配置管理（选择清单 + 七动词）
   ./src/bin/setup.sh verify --pick git,ssh,proxy
   ./src/bin/setup.sh verify --fix --profile default
   ./src/bin/setup.sh export
-  ./src/bin/setup.sh export --output src/profiles/work.conf
+  ./src/bin/setup.sh export --output src/deployments/work.json
   ./src/bin/setup.sh remove --pick apt:jq
 EOF
 }
@@ -174,10 +174,10 @@ if ! profile_load; then
   # profile 数据残缺时只有 --list/--pick/--all 能安全继续；
   # 其余选择方式会用部分解析结果执行，静默漏装工具。
   if [[ "$LIST" != 1 && -z "$PICK" && "$ALL" != 1 ]]; then
-    log_error "profiles 加载失败，已中止"
+    log_error "部署清单加载失败，已中止"
     exit 1
   fi
-  log_warn "profiles 目录不可用（--pick/--all 仍可用）"
+  log_warn "部署清单不可用（--pick/--all 仍可用）"
 fi
 
 if [[ "$LIST" == 1 ]]; then
@@ -186,7 +186,7 @@ if [[ "$LIST" == 1 ]]; then
     exit 0
   fi
   id="" t="" name=""
-  printf '\n%s\n' "工具目录（src/catalog/*.catalog）"
+  printf '\n%s\n' "工具目录（src/deployments/*.json）"
   printf '  %-14s %-10s %-22s %-16s %s\n' ID GROUP TYPE DEPS DESC
   for id in "${CAT_ORDER[@]}"; do
     t="${CAT_TYPE[$id]}"
@@ -195,7 +195,7 @@ if [[ "$LIST" == 1 ]]; then
       "$id" "${CAT_GROUP[$id]}" "$t" "${CAT_DEPS[$id]:--}" "${CAT_DESC[$id]:--}"
   done
   if (( ${#PROF_ORDER[@]} > 0 )); then
-    printf '\n%s\n' "配置清单（src/profiles/*.conf）"
+    printf '\n%s\n' "部署清单（src/deployments/*.json）"
     printf '  %-14s %s\n' NAME DESC
     for name in "${PROF_ORDER[@]}"; do
       printf '  %-14s %s\n' "$name" "${PROF_DESC[$name]:--}"

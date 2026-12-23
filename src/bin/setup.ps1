@@ -2,8 +2,8 @@
 .SYNOPSIS
   setup.ps1 —— os-config 唯一入口（Windows 引擎，setup.sh 的对应物）
 .DESCRIPTION
-  解析参数 → 加载 src/catalog/profile → 解析出工具标识 → 交给 engine 编排。
-  本文件不含任何具体工具知识；功能全在 src/engine/lib-win/ 与 src/catalog/ 中。
+  解析参数 → 加载 catalog/profile → 解析出工具标识 → 交给 engine 编排。
+  本文件不含任何具体工具知识；功能全在 src/engine/lib-win/ 与 src/deployments/ 中。
 
   与 Bash 版的对应关系：
     ./src/bin/setup.sh install --profile dev      →  .\src\bin\setup.ps1 install --profile dev
@@ -105,7 +105,7 @@ os-config —— 声明式软件与配置管理（Windows 引擎）
   doctor    环境体检（提权/磁盘/命令/winget/代理/清单一致性），只读
 
 选择（三选一，默认使用 profile "default"；export/doctor 不需要选择）：
-  --profile <名字>          使用 src/profiles/ 中的配置清单
+  --profile <名字>          使用 src/deployments/ 中的部署清单
   --pick <a,b,@组,winget:X> 临时指定；支持 @分组 与 后端:包 内联写法
   --all                     选择 catalog 中全部工具
 
@@ -130,7 +130,7 @@ os-config —— 声明式软件与配置管理（Windows 引擎）
   .\src\bin\setup.ps1 verify --pick git,ssh
   .\src\bin\setup.ps1 verify --fix --profile default
   .\src\bin\setup.ps1 export
-  .\src\bin\setup.ps1 export --output src\profiles\work.conf
+  .\src\bin\setup.ps1 export --output src\deployments\work.json
   .\src\bin\setup.ps1 remove --pick winget:jqlang.jq
 '@
 }
@@ -225,10 +225,10 @@ if (-not (Import-Catalog)) {
 $profileOk = Import-Profile
 if (-not $profileOk) {
   if ($ListOnly -ne 1 -and [string]::IsNullOrEmpty($Pick) -and $All -ne 1) {
-    Write-ErrorLog 'profiles 加载失败，已中止'
+    Write-ErrorLog '部署清单加载失败，已中止'
     exit 1
   }
-  Write-WarnLog 'profiles 目录不可用（--pick/--all 仍可用）'
+  Write-WarnLog '部署清单不可用（--pick/--all 仍可用）'
 }
 
 # ---------------------------------------------------------------------------
@@ -240,7 +240,7 @@ if ($ListOnly -eq 1) {
     exit 0
   }
   Write-Host ''
-  Write-Host '工具目录（src\catalog\*.catalog）'
+  Write-Host '工具目录（src\deployments\*.json）'
   Write-Host ('  {0,-14} {1,-10} {2,-22} {3,-16} {4}' -f 'ID','GROUP','TYPE','DEPS','DESC')
   foreach ($id in $script:CAT_ORDER) {
     $t = $script:CAT_TYPE[$id]
@@ -253,7 +253,7 @@ if ($ListOnly -eq 1) {
   }
   if ($script:PROF_ORDER.Count -gt 0) {
     Write-Host ''
-    Write-Host '配置清单（src\profiles\*.conf）'
+    Write-Host '部署清单（src\deployments\*.json）'
     Write-Host ('  {0,-14} {1}' -f 'NAME','DESC')
     foreach ($name in $script:PROF_ORDER) {
       $d = $script:PROF_DESC[$name]

@@ -14,14 +14,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Bash 引擎回归（src/catalog/profile/graph/var/state/rollback/后端/引擎/动作/锁/export/doctor）
+      - name: Bash 引擎回归（catalog/profile/graph/state/rollback/后端/引擎/动作/锁/export/doctor）
         run: ./src/tests/run.sh
 
       - name: Web UI 服务端用例
-        run: python3 -m unittest src/tests/test_ui_server.py
+        run: python3 -m unittest src/tests/test_ui_server.py src/tests/test_db.py
 
-      - name: 前端用例
-        run: node --test src/tests/test_app_js.js
+      - name: 静态语法检查（Bash/Python/JS）
+        run: |
+          bash -n src/bin/setup.sh src/bin/ui.sh src/engine/lib/*.sh src/engine/actions/*.sh src/tests/run.sh
+          python3 -m py_compile src/ui/*.py src/db/*.py src/tests/test_ui_server.py src/tests/test_db.py
+          node --check src/ui/static/app.js src/tests/test_app_js.js src/tests/test_demos.js
+
+      - name: 前端与 Demo 用例
+        run: node --test src/tests/test_app_js.js src/tests/test_demos.js
 
   # Windows 只跑 Windows 引擎用例：Bash 套件里依赖 POSIX 权限位与符号链接的
   # 用例在 NTFS 上必然失败（属环境差异，非缺陷），全量跑会染红。
@@ -31,6 +37,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Windows 引擎用例（setup.ps1 + lib-win + actions-win）
+      - name: Windows 引擎用例（src/bin/setup.ps1 + lib-win + actions-win）
         run: ./src/tests/run.sh Windows
         shell: bash

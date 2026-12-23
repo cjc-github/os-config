@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# src/tests/run.sh —— os-config 新架构回归测试（无外部框架）
+# tests/run.sh —— os-config 新架构回归测试（无外部框架）
 # ---------------------------------------------------------------------------
 # 覆盖：catalog 解析/校验、profile 继承与解析、依赖闭包、state、rollback、
 #       util（代理/重试/校验）、后端适配器（apt/npm/snap，全部用假命令）、
-#       引擎五动词编排、动作脚本接口、setup.sh 入口。
+#       引擎五动词编排、动作脚本接口、bin/setup.sh 入口。
 # 安全：绝不触碰宿主 /etc；apt/snap/npm/sudo 全部替换为假命令。
-# 用法：bash src/tests/run.sh [名称过滤]
+# 用法：bash tests/run.sh [名称过滤]
 # 不要加 set -e。
 # ---------------------------------------------------------------------------
 set -uo pipefail
@@ -45,13 +45,13 @@ esac
 
 _POSIX_ONLY_TESTS=" test_action_syslog_remove_own_link_only test_action_syslog_verify_checks_bat_link test_ui_launcher test_ui_python_suite test_ui_node_suite "
 
-# src/profiles/exported.conf 是 export 动词的默认产物（已 gitignore），不属于仓库
-# 自带的 profile 集合。断言集合/数量的用例会被它干扰，整轮运行前临时挪开。
-_HIDDEN_EXPORTED="$ROOT/src/profiles/exported.conf.testhide"
-if [[ -f "$ROOT/src/profiles/exported.conf" ]]; then
-  mv -f -- "$ROOT/src/profiles/exported.conf" "$_HIDDEN_EXPORTED"
+# src/deployments/exported.json 是 export 动词的默认产物（已 gitignore），不属于仓库
+# 自带的部署清单集合。断言集合/数量的用例会被它干扰，整轮运行前临时挪开。
+_HIDDEN_EXPORTED="$ROOT/src/deployments/exported.json.testhide"
+if [[ -f "$ROOT/src/deployments/exported.json" ]]; then
+  mv -f -- "$ROOT/src/deployments/exported.json" "$_HIDDEN_EXPORTED"
 fi
-trap '[[ -f "$_HIDDEN_EXPORTED" ]] && mv -f -- "$_HIDDEN_EXPORTED" "$ROOT/src/profiles/exported.conf"' EXIT
+trap '[[ -f "$_HIDDEN_EXPORTED" ]] && mv -f -- "$_HIDDEN_EXPORTED" "$ROOT/src/deployments/exported.json"' EXIT
 
 # ---------------------------------------------------------------------------
 # 断言：每个断言记一行 PASS/FAIL 到 $TMPROOT/.results
@@ -125,8 +125,8 @@ run_test() {
     export STATE_DIR="$TMPROOT/state"
     export STATE_FILE="$STATE_DIR/manifest.conf"
     export LOG_FILE="$TMPROOT/test.log"
-    export CATALOG_DIR="$ROOT/src/catalog"
-    export PROFILES_DIR="$ROOT/src/profiles"
+    export DEPLOYMENTS_DIR="$ROOT/src/deployments"
+    export OS_CONFIG_DB="$TMPROOT/os-config.db"
     export FORCE=0 DRY_RUN=0 KEEP_GOING=0 NO_SUDO=0 DEBUG=0
     export FAKE_APT_LOG="$TMPROOT/apt.log"
     export FAKE_NPM_LOG="$TMPROOT/npm.log"
@@ -384,12 +384,15 @@ register_config_tool() {
   CAT_SUDO[$id]=0
 }
 
-catalog_expect() {
-  local exp_rc="$1"; shift
-  local d; d="$(mktemp -d)"
-  local line
-  for line in "$@"; do printf '%s\n' "$line"; done >"$d/a.catalog"
-  local out rc
+_catalog_one_tool() {
+  local id="$1" body="$2"
+  printf '{"schema_version":1,"kind":"catalog","tools":{"%s":%s}}' "$id" "$body"
+}
+
+catalog_json_expect() {
+  local exp_rc="$1" body="$2" d out rc
+  d="$(mktemp -d)"
+  printf '%s\n' "$body" >"$d/catalog.json"
   out=$(catalog_load "$d" 2>&1); rc=$?
   assert_rc_eq "$exp_rc" "$rc" "catalog rc: $out"
   rm -rf "$d"
@@ -411,7 +414,7 @@ test_syntax() {
   done < <(find "$ROOT/src/engine" "$ROOT/src/tests" -type f -name '*.sh' -print0)
   bash -n "$ROOT/src/bin/setup.sh" 2>/dev/null || { rc=1; not_ok "语法错误：setup.sh"; }
   bash -n "$ROOT/src/bin/ui.sh" 2>/dev/null || { rc=1; not_ok "语法错误：ui.sh"; }
-  "$PY_BIN" -m py_compile "$ROOT"/src/ui/*.py "$ROOT/src/tests/test_ui_server.py" 2>/dev/null || { rc=1; not_ok "Python 语法错误：src/ui/*.py tests/test_ui_server.py"; }
+  "$PY_BIN" -m py_compile "$ROOT"/src/ui/*.py "$ROOT"/src/db/*.py "$ROOT/src/tests/test_ui_server.py" "$ROOT/src/tests/test_db.py" 2>/dev/null || { rc=1; not_ok "Python 语法错误：src/ui, src/db, src/tests"; }
   if [[ -n "${NODE_BIN:-}" ]]; then
     local jsf
     for jsf in "$ROOT/src/ui/static/app.js" "$ROOT/src/tests/test_app_js.js" "$ROOT/src/tests/test_demos.js" "$ROOT"/src/demos/*/*.js; do
@@ -422,9 +425,13 @@ test_syntax() {
   (( rc == 0 )) && ok
   return 0
 }
+
+# ===========================================================================
+# 2. catalog 数据层
+# ===========================================================================
 test_catalog_real() {
   local out rc
-  catalog_load "$ROOT/src/catalog" >"$TESTDIR/load.out" 2>&1; rc=$?
+  catalog_load "$ROOT/src/deployments" >"$TESTDIR/load.out" 2>&1; rc=$?
   out="$(cat "$TESTDIR/load.out")"
   assert_rc_eq 0 "$rc" "真实 catalog 加载：$out"
   assert_eq 104 "${#CAT_ORDER[@]}" "真实 catalog 条目数"
@@ -464,7 +471,7 @@ test_catalog_expand_vars() {
 }
 
 test_catalog_artifacts() {
-  catalog_load "$ROOT/src/catalog" >/dev/null 2>&1
+  catalog_load "$ROOT/src/deployments" >/dev/null 2>&1
   assert_eq "$HOME/.gitconfig
 $HOME/.config/git/config" "$(catalog_expand_artifacts git)" "git artifacts"
   assert_eq "/etc/systemd/journald.conf.d/99-os-config.conf
@@ -481,12 +488,9 @@ $HOME/.npmrc" "$(catalog_expand_artifacts nodejs)" "nodejs artifacts"
 test_catalog_artifacts_expanded_once() {
   local d
   d="$(mktemp -d)"
-  cat >"$d/x.catalog" <<'EOF'
-[foo]
-type=config
-action=git
-artifacts=$ARTIFACT_ONE $ARTIFACT_TWO
-EOF
+  cat >"$d/catalog.json" <<'JSON'
+{"schema_version":1,"kind":"catalog","tools":{"foo":{"type":"config","action":"git","artifacts":["$ARTIFACT_ONE","$ARTIFACT_TWO"]}}}
+JSON
   export ARTIFACT_ONE='$NOPE_UNSET_VAR'
   export ARTIFACT_TWO='plain'
   catalog_load "$d" >/dev/null 2>&1
@@ -497,30 +501,37 @@ plain' "$(catalog_expand_artifacts foo)" "artifacts 只展开一次"
 }
 
 test_catalog_reject() {
-  catalog_load "$ROOT/src/catalog" >/dev/null 2>&1
-  catalog_expect 0 '[foo]' 'type=package' 'backend=apt' 'packages=foo'
-  catalog_expect 1 '[foo]' 'type=package' 'backend=apt' 'packages=foo' 'bogus=1'
-  catalog_expect 1 '[foo]' 'type=package' 'type=package' 'backend=apt' 'packages=foo'
-  catalog_expect 1 'type=package' '[foo]' 'backend=apt' 'packages=foo'
-  catalog_expect 1 '[Jq]' 'type=package' 'backend=apt' 'packages=foo'
-  catalog_expect 1 '[foo]' 'type package' 'backend=apt' 'packages=foo'
-  catalog_expect 1 '[foo]' 'type=package' 'backend=brew' 'packages=foo'
-  catalog_expect 1 '[foo]' 'type=package' 'backend=apt'
-  catalog_expect 1 '[foo]' 'type=widget' 'packages=foo'
-  catalog_expect 1 '[foo]' 'type=package' 'backend=apt' 'packages=foo' 'track=frozen'
-  catalog_expect 1 '[foo]' 'type=package' 'backend=apt' 'packages=foo' 'track=pin'
-  catalog_expect 0 '[foo]' 'type=package' 'backend=apt' 'packages=foo' 'track=pin' 'version=1.2.3'
-  catalog_expect 1 '[foo]' 'type=config'
-  catalog_expect 1 '[foo]' 'type=package' 'backend=apt' 'packages=foo' 'deps=nope'
-  catalog_expect 0 '[foo]' 'type=config' 'action=git'
-  catalog_expect 1 '[foo]' 'type=config' 'action=../evil'
-  catalog_expect 1 '[foo]' 'type=config' 'action=a/b'
-  catalog_expect 1 '[foo]' 'type=config' 'action=-rf'
-  local empty; empty="$(mktemp -d)"
-  local out rc
-  out=$(catalog_load "$empty" 2>&1); rc=$?
-  assert_rc_eq 1 "$rc" "空 catalog 目录：$out"
-  rm -rf "$empty"
+  local ok_pkg='{"type":"package","backend":"apt","packages":"foo"}'
+  catalog_json_expect 0 "$(_catalog_one_tool foo "$ok_pkg")"
+  catalog_json_expect 1 "$(_catalog_one_tool foo '{"type":"package","backend":"apt","packages":"foo","bogus":1}')"
+  catalog_json_expect 1 "$(_catalog_one_tool Jq "$ok_pkg")"
+  catalog_json_expect 1 "$(_catalog_one_tool foo '{"type":"package","backend":"brew","packages":"foo"}')"
+  catalog_json_expect 1 "$(_catalog_one_tool foo '{"type":"package","backend":"apt"}')"
+  catalog_json_expect 1 "$(_catalog_one_tool foo '{"type":"widget","packages":"foo"}')"
+  catalog_json_expect 1 "$(_catalog_one_tool foo '{"type":"package","backend":"apt","packages":"foo","track":"frozen"}')"
+  catalog_json_expect 1 "$(_catalog_one_tool foo '{"type":"package","backend":"apt","packages":"foo","track":"pin"}')"
+  catalog_json_expect 0 "$(_catalog_one_tool foo '{"type":"package","backend":"apt","packages":"foo","track":"pin","version":"1.2.3"}')"
+  catalog_json_expect 1 "$(_catalog_one_tool foo '{"type":"config"}')"
+  catalog_json_expect 1 "$(_catalog_one_tool foo '{"type":"package","backend":"apt","packages":"foo","deps":["nope"]}')"
+  catalog_json_expect 0 "$(_catalog_one_tool foo '{"type":"config","action":"git"}')"
+  catalog_json_expect 1 "$(_catalog_one_tool foo '{"type":"config","action":"../evil"}')"
+  catalog_json_expect 1 "$(_catalog_one_tool foo '{"type":"config","action":"a/b"}')"
+  catalog_json_expect 1 "$(_catalog_one_tool foo '{"type":"config","action":"-rf"}')"
+
+  local d out rc
+  d="$(mktemp -d)"
+  printf '%s
+' "$(_catalog_one_tool foo "$ok_pkg")" >"$d/a.json"
+  printf '%s
+' "$(_catalog_one_tool foo "$ok_pkg")" >"$d/b.json"
+  out=$(catalog_load "$d" 2>&1); rc=$?
+  assert_rc_eq 1 "$rc" "重复工具定义被拒绝：$out"
+  rm -rf "$d"
+
+  d="$(mktemp -d)"
+  out=$(catalog_load "$d" 2>&1); rc=$?
+  assert_rc_eq 1 "$rc" "空部署目录：$out"
+  rm -rf "$d"
 }
 
 test_catalog_adhoc() {
@@ -559,9 +570,9 @@ test_catalog_adhoc_rejects_unsafe_spec() {
 # 3. profile
 # ===========================================================================
 test_profile_basic() {
-  catalog_load "$ROOT/src/catalog" >/dev/null 2>&1
+  catalog_load "$ROOT/src/deployments" >/dev/null 2>&1
   local out rc
-  profile_load "$ROOT/src/profiles" >"$TESTDIR/prof.out" 2>&1; rc=$?
+  profile_load "$ROOT/src/deployments" >"$TESTDIR/prof.out" 2>&1; rc=$?
   out="$(cat "$TESTDIR/prof.out")"
   assert_rc_eq 0 "$rc" "profile 加载：$out"
   assert_eq 4 "${#PROF_ORDER[@]}" "profile 数量"
@@ -573,8 +584,8 @@ test_profile_basic() {
 }
 
 test_profile_resolve_counts() {
-  catalog_load "$ROOT/src/catalog" >/dev/null 2>&1
-  profile_load "$ROOT/src/profiles" >/dev/null 2>&1
+  catalog_load "$ROOT/src/deployments" >/dev/null 2>&1
+  profile_load "$ROOT/src/deployments" >/dev/null 2>&1
   local p
   for p in minimal:7 ai:14 default:28 dev:56; do
     local name="${p%%:*}" want="${p##*:}"
@@ -584,7 +595,7 @@ test_profile_resolve_counts() {
 }
 
 test_profile_inline() {
-  catalog_load "$ROOT/src/catalog" >/dev/null 2>&1
+  catalog_load "$ROOT/src/deployments" >/dev/null 2>&1
   resolve_inline 'claude, apt:my-tool, npm:@scope/pkg' || not_ok "内联解析失败"
   assert_eq "claude my-tool scope-pkg" "${SELECTED_TOOLS[*]}" "内联解析结果"
   assert_eq apt "${CAT_BACKEND[my-tool]}" "内联 apt backend"
@@ -594,7 +605,7 @@ test_profile_inline() {
 }
 
 test_profile_errors() {
-  catalog_load "$ROOT/src/catalog" >/dev/null 2>&1
+  catalog_load "$ROOT/src/deployments" >/dev/null 2>&1
   local rc
   resolve_inline '@nope'; rc=$?; assert_rc_eq 1 "$rc" "空分组报错"
   resolve_inline 'brew:jq'; rc=$?; assert_rc_eq 1 "$rc" "非法后端报错"
@@ -603,27 +614,48 @@ test_profile_errors() {
   resolve_inline 'apt:git'; rc=$?; assert_rc_eq 1 "$rc" "内联 id 与 config 工具冲突时报错"
 
   local d; d="$(mktemp -d)"
-  printf '[a]\nextends=b\ntools=git\n[b]\nextends=a\ntools=ssh\n' >"$d/cycle.conf"
-  profile_load "$d/cycle.conf" >/dev/null 2>&1
+  cp "$ROOT/src/deployments/catalog.json" "$d/catalog.json"
+  cat >"$d/a.json" <<'JSON'
+{"schema_version":1,"kind":"deployment","name":"a","desc":"","extends":"b","tools":["git","ssh"]}
+JSON
+  cat >"$d/b.json" <<'JSON'
+{"schema_version":1,"kind":"deployment","name":"b","desc":"","extends":"a","tools":["curl"]}
+JSON
+  catalog_load "$d" >/dev/null 2>&1
+  profile_load "$d" >/dev/null 2>&1
   profile_tokens a >/dev/null 2>&1; rc=$?
   assert_rc_eq 1 "$rc" "extends 循环报错"
 
-  printf '[a]\nextends=nope\ntools=git\n' >"$d/unknown.conf"
-  profile_load "$d/unknown.conf" >/dev/null 2>&1
+  rm -rf "$d"; d="$(mktemp -d)"
+  cp "$ROOT/src/deployments/catalog.json" "$d/catalog.json"
+  cat >"$d/a.json" <<'JSON'
+{"schema_version":1,"kind":"deployment","name":"a","desc":"","extends":"nope","tools":["git"]}
+JSON
+  catalog_load "$d" >/dev/null 2>&1
+  profile_load "$d" >/dev/null 2>&1
   profile_tokens a >/dev/null 2>&1; rc=$?
   assert_rc_eq 1 "$rc" "extends 未知报错"
 
-  printf '[dup]\ntools=git\n[dup]\ntools=ssh\n' >"$d/dup.conf"
-  profile_load "$d/dup.conf" >/dev/null 2>&1; rc=$?
+  rm -rf "$d"; d="$(mktemp -d)"
+  cp "$ROOT/src/deployments/catalog.json" "$d/catalog.json"
+  cat >"$d/a.json" <<'JSON'
+{"schema_version":1,"kind":"deployment","name":"dup","desc":"","extends":"","tools":["git"]}
+JSON
+  cat >"$d/b.json" <<'JSON'
+{"schema_version":1,"kind":"deployment","name":"dup","desc":"","extends":"","tools":["ssh"]}
+JSON
+  catalog_load "$d" >/dev/null 2>&1
+  profile_load "$d" >/dev/null 2>&1; rc=$?
   assert_rc_eq 1 "$rc" "profile 重名报错"
 
-  printf '[a]\nbogus=1\n' >"$d/field.conf"
-  profile_load "$d/field.conf" >/dev/null 2>&1; rc=$?
+  rm -rf "$d"; d="$(mktemp -d)"
+  cp "$ROOT/src/deployments/catalog.json" "$d/catalog.json"
+  cat >"$d/a.json" <<'JSON'
+{"schema_version":1,"kind":"deployment","name":"a","bogus":1,"tools":["git"]}
+JSON
+  catalog_load "$d" >/dev/null 2>&1
+  profile_load "$d" >/dev/null 2>&1; rc=$?
   assert_rc_eq 1 "$rc" "profile 未知字段报错"
-
-  printf 'tools=git\n' >"$d/pre.conf"
-  profile_load "$d/pre.conf" >/dev/null 2>&1; rc=$?
-  assert_rc_eq 1 "$rc" "profile 段前键值报错"
   rm -rf "$d"
 }
 
@@ -631,7 +663,7 @@ test_profile_errors() {
 # 4. 依赖图
 # ===========================================================================
 test_graph() {
-  catalog_load "$ROOT/src/catalog" >/dev/null 2>&1
+  catalog_load "$ROOT/src/deployments" >/dev/null 2>&1
   graph_build git-cli git ssh
   assert_eq "git-cli git openssh-client ssh" "${GRAPH_ORDER[*]}" "拓扑序（依赖在前）"
 
@@ -1194,7 +1226,7 @@ test_engine_dry_run() {
 # 于是 --pick apt:xxx / winget:xxx 在两个引擎上都被平台门静默跳过，
 # 跑起来是"成功 0 / 跳过 1"，用户以为装上了其实什么都没发生。
 test_engine_adhoc_not_skipped_by_platform_gate() {
-  catalog_load "$ROOT/src/catalog" >/dev/null 2>&1
+  catalog_load "$ROOT/src/deployments" >/dev/null 2>&1
   resolve_inline 'apt:my-tool' || { not_ok "内联解析失败"; return 0; }
   assert_eq "linux win" "${CAT_PLATFORMS[my-tool]}" "adhoc platforms 用空格分隔"
   local out rc
@@ -1393,6 +1425,8 @@ EOF
   assert_file_missing "$TESTDIR/gitcfg-https.proxy" "remove 不重建原本不存在的键"
 }
 
+# git apply 在 PROXY_ENABLED=false 时要清理自己写过的代理键（还原原值），
+# 但不得误删用户手工设置的代理键（无本工具的状态目录时跳过）。
 test_action_git_disable_cleans_proxy() {
   . "$ROOT/src/engine/actions/git.sh"
   local fakebin rc
@@ -1433,26 +1467,56 @@ EOF
   assert_eq 'http://manual-proxy:9999' "$(cat "$TESTDIR/gitcfg-http.proxy" 2>/dev/null)" "不误删手工代理键"
 }
 
-test_action_proxy_disable_cleans_block() {
-  . "$ROOT/src/engine/actions/proxy.sh"
-  local bashrc="$HOME/.bashrc" rc
-  PROXY_ENABLED=true PROXY_HOST=127.0.0.1 PROXY_PORT=7890 \
-    action_proxy_apply proxy >/dev/null 2>&1
-  assert_true "前置：apply 写入 proxy 块" grep -qF "$_PROXY_BEGIN" "$bashrc"
+test_nodejs_npm_config_failure_aborts_apply() {
+  . "$ROOT/src/engine/actions/nodejs.sh"
+  local fakebin rc
+  mkdir -p "$HOME/.nvm"
+  cat >"$HOME/.nvm/nvm.sh" <<'EOF'
+nvm() {
+  case "${1:-}" in
+    --version) printf '0.40.1\n' ;;
+    version-remote) printf 'v22.0.0\n' ;;
+    *) return 0 ;;
+  esac
+}
+EOF
 
-  PROXY_ENABLED=false action_proxy_apply proxy >/dev/null 2>&1; rc=$?
-  assert_rc_eq 0 "$rc" "禁用时 apply 返回 0"
-  assert_not_contains "$(cat "$bashrc" 2>/dev/null)" "$_PROXY_BEGIN" "禁用时 apply 移除旧托管块"
-  PROXY_ENABLED=false action_proxy_verify proxy >/dev/null 2>&1; rc=$?
-  assert_rc_eq 0 "$rc" "禁用后 verify 通过"
+  fakebin="$TMPROOT/npmfail"
+  mkdir -p "$fakebin"
+  cat >"$fakebin/npm" <<'EOF'
+#!/usr/bin/env bash
+case "${1:-}" in
+  --version) printf '10.0.0\n'; exit 0 ;;
+  config)
+    if [[ "${2:-}" == get ]]; then printf 'true\n'; exit 0; fi
+    exit 1 ;;
+esac
+exit 0
+EOF
+  chmod +x "$fakebin/npm"
+
+  PATH="$fakebin:$PATH" action_nodejs_apply nodejs >/dev/null 2>&1; rc=$?
+  assert_ne 0 "$rc" "npm config set 失败时 apply 返回非零"
 }
 
-# ===========================================================================
-# 10.5 配置项接线 / 回滚健壮性
-# ===========================================================================
+test_nodejs_mktemp_failure_skips_curl() {
+  . "$ROOT/src/engine/actions/nodejs.sh"
+  local fakebin rc marker="$TESTDIR/curl-called"
+  rm -rf "$HOME/.nvm"; rm -f "$marker"
+  fakebin="$TESTDIR/curlrec"
+  mkdir -p "$fakebin"
+  printf '#!/usr/bin/env bash\n: >%s\nexit 0\n' "$marker" >"$fakebin/curl"
+  chmod +x "$fakebin/curl"
 
-# PROXY_TEST_URL / PROXY_CONNECT_TIMEOUT / PROXY_MAX_TIME 必须真正生效
+  TMPDIR="$TESTDIR/no-such-tmpdir" PATH="$fakebin:$PATH" \
+    action_nodejs_apply nodejs >/dev/null 2>&1; rc=$?
+  assert_ne 0 "$rc" "mktemp 失败时 apply 返回非零"
+  assert_file_missing "$marker" "mktemp 失败时不调用 curl"
+}
 
+# 回归：nodejs apply 的全部 npm 键都要真正写入（旧代码三处漏传第三个参数，
+# 在 set -u 下触发 unbound variable 中止）；
+# remove 不再依赖 npm 命令（删除 ~/.nvm 后 npm 可能已经不存在）。
 test_action_nodejs_apply_all_npm_keys_and_remove_without_npm() {
   . "$ROOT/src/engine/actions/nodejs.sh"
   local fakebin rc marker="$TESTDIR/npm-called"
@@ -1533,53 +1597,6 @@ EOF
   assert_file_missing "$marker" "remove 不调用 npm 命令"
   assert_file_missing "$STATE_DIR/actions/nodejs/npmrc.orig" "还原后清理原值记录"
   unset -f npm
-}
-
-test_nodejs_npm_config_failure_aborts_apply() {
-  . "$ROOT/src/engine/actions/nodejs.sh"
-  local fakebin rc
-  mkdir -p "$HOME/.nvm"
-  cat >"$HOME/.nvm/nvm.sh" <<'EOF'
-nvm() {
-  case "${1:-}" in
-    --version) printf '0.40.1\n' ;;
-    version-remote) printf 'v22.0.0\n' ;;
-    *) return 0 ;;
-  esac
-}
-EOF
-
-  fakebin="$TMPROOT/npmfail"
-  mkdir -p "$fakebin"
-  cat >"$fakebin/npm" <<'EOF'
-#!/usr/bin/env bash
-case "${1:-}" in
-  --version) printf '10.0.0\n'; exit 0 ;;
-  config)
-    if [[ "${2:-}" == get ]]; then printf 'true\n'; exit 0; fi
-    exit 1 ;;
-esac
-exit 0
-EOF
-  chmod +x "$fakebin/npm"
-
-  PATH="$fakebin:$PATH" action_nodejs_apply nodejs >/dev/null 2>&1; rc=$?
-  assert_ne 0 "$rc" "npm config set 失败时 apply 返回非零"
-}
-
-test_nodejs_mktemp_failure_skips_curl() {
-  . "$ROOT/src/engine/actions/nodejs.sh"
-  local fakebin rc marker="$TESTDIR/curl-called"
-  rm -rf "$HOME/.nvm"; rm -f "$marker"
-  fakebin="$TESTDIR/curlrec"
-  mkdir -p "$fakebin"
-  printf '#!/usr/bin/env bash\n: >%s\nexit 0\n' "$marker" >"$fakebin/curl"
-  chmod +x "$fakebin/curl"
-
-  TMPDIR="$TESTDIR/no-such-tmpdir" PATH="$fakebin:$PATH" \
-    action_nodejs_apply nodejs >/dev/null 2>&1; rc=$?
-  assert_ne 0 "$rc" "mktemp 失败时 apply 返回非零"
-  assert_file_missing "$marker" "mktemp 失败时不调用 curl"
 }
 
 test_action_nosuspend_helpers() {
@@ -1886,6 +1903,22 @@ test_action_proxy() {
   assert_not_contains "$(cat "$bashrc" 2>/dev/null)" "$_PROXY_BEGIN" "禁用时不写入块"
 }
 
+# PROXY_ENABLED=false 的 apply 必须清理之前写入的托管块，
+# 否则 verify 要求无残留块却永远无法通过（verify --fix 不收敛）。
+test_action_proxy_disable_cleans_block() {
+  . "$ROOT/src/engine/actions/proxy.sh"
+  local bashrc="$HOME/.bashrc" rc
+  PROXY_ENABLED=true PROXY_HOST=127.0.0.1 PROXY_PORT=7890 \
+    action_proxy_apply proxy >/dev/null 2>&1
+  assert_true "前置：apply 写入 proxy 块" grep -qF "$_PROXY_BEGIN" "$bashrc"
+
+  PROXY_ENABLED=false action_proxy_apply proxy >/dev/null 2>&1; rc=$?
+  assert_rc_eq 0 "$rc" "禁用时 apply 返回 0"
+  assert_not_contains "$(cat "$bashrc" 2>/dev/null)" "$_PROXY_BEGIN" "禁用时 apply 移除旧托管块"
+  PROXY_ENABLED=false action_proxy_verify proxy >/dev/null 2>&1; rc=$?
+  assert_rc_eq 0 "$rc" "禁用后 verify 通过"
+}
+
 # ===========================================================================
 # 10.5 配置项接线 / 回滚健壮性
 # ===========================================================================
@@ -1976,13 +2009,9 @@ test_catalog_expand_vars_default_value() {
 test_catalog_desc_not_expanded() {
   local d
   d="$(mktemp -d)"
-  cat >"$d/x.catalog" <<'EOF'
-[foo]
-type=package
-backend=apt
-packages=foo
-desc=价格 $USD 每月
-EOF
+  cat >"$d/catalog.json" <<'JSON'
+{"schema_version":1,"kind":"catalog","tools":{"foo":{"type":"package","backend":"apt","packages":"foo","desc":"价格 $USD 每月"}}}
+JSON
   catalog_load "$d" >/dev/null 2>&1
   assert_eq '价格 $USD 每月' "${CAT_DESC[foo]}" "desc 不做变量展开"
   rm -rf "$d"
@@ -1991,7 +2020,7 @@ EOF
 # npm 包名可由 versions.env 覆盖（默认值的断言放在 test_catalog_real，避免重复加载 catalog）
 test_catalog_pkg_name_from_env() {
   export CLAUDE_CODE_PKG='@custom/claude' CODEX_PKG='@custom/codex' OPENCODE_PKG='custom-opencode'
-  catalog_load "$ROOT/src/catalog" >/dev/null 2>&1
+  catalog_load "$ROOT/src/deployments" >/dev/null 2>&1
   assert_eq '@custom/claude' "${CAT_PACKAGES[claude]}" "包名可由 CLAUDE_CODE_PKG 覆盖"
   assert_eq '@custom/codex' "${CAT_PACKAGES[codex]}" "包名可由 CODEX_PKG 覆盖"
   assert_eq 'custom-opencode' "${CAT_PACKAGES[opencode]}" "包名可由 OPENCODE_PKG 覆盖"
@@ -2246,7 +2275,7 @@ test_action_syslog_verify_checks_bat_link() {
   local link="$HOME/.local/bin/bat" rc out
   _SYSLOG_DROPIN="$TESTDIR/journald.conf"
   printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\n' >"$_SYSLOG_DROPIN"
-  printf '%s\nosvar\logs\n%s\n' "$_SYSLOG_ALIAS_BEGIN" "$_SYSLOG_ALIAS_END" >"$HOME/.bashrc"
+  printf '%s\noslogs\n%s\n' "$_SYSLOG_ALIAS_BEGIN" "$_SYSLOG_ALIAS_END" >"$HOME/.bashrc"
   mkdir -p "$(dirname "$link")"
 
   # 软链指向别处 → verify 必须报出来
@@ -2318,7 +2347,7 @@ test_entry() {
   out=$(bash "$ROOT/src/bin/setup.sh" --list 2>&1); rc=$?
   assert_rc_eq 0 "$rc" "--list 返回 0"
   assert_contains "$out" "工具目录" "--list 工具表"
-  assert_contains "$out" "配置清单" "--list profile 表"
+  assert_contains "$out" "部署清单" "--list 部署清单表"
 
   out=$(bash "$ROOT/src/bin/setup.sh" --help 2>&1); rc=$?
   assert_rc_eq 0 "$rc" "--help 返回 0"
@@ -2348,17 +2377,18 @@ test_entry() {
 }
 
 test_setup_rejects_broken_profiles() {
-  local bad="$TESTDIR/profiles-bad" rc
+  local bad="$TESTDIR/deployments-bad" rc
   mkdir -p "$bad"
-  # 残缺文件：两个 profile 都已登记 tools，之后才遇到非法字段。
-  # 若吞掉加载错误，profile 会带着部分数据继续执行。
-  printf '[default]\ntools=git\n[p]\ntools=git\nbogus=1\n' >"$bad/broken.conf"
-  PROFILES_DIR="$bad" bash "$ROOT/src/bin/setup.sh" --profile p --dry-run >/dev/null 2>&1; rc=$?
-  assert_ne 0 "$rc" "profile 解析失败时不执行残缺 profile"
-  PROFILES_DIR="$bad" bash "$ROOT/src/bin/setup.sh" --dry-run >/dev/null 2>&1; rc=$?
-  assert_ne 0 "$rc" "无法加载 profiles 时默认选择失败"
-  PROFILES_DIR="$bad" bash "$ROOT/src/bin/setup.sh" --pick git --dry-run >/dev/null 2>&1; rc=$?
-  assert_rc_eq 0 "$rc" "--pick 不依赖 profiles"
+  cp "$ROOT/src/deployments/catalog.json" "$bad/catalog.json"
+  cat >"$bad/broken.json" <<'JSON'
+{"schema_version":1,"kind":"deployment","name":"p","bogus":1,"tools":["git"]}
+JSON
+  DEPLOYMENTS_DIR="$bad" bash "$ROOT/src/bin/setup.sh" --profile p --dry-run >/dev/null 2>&1; rc=$?
+  assert_ne 0 "$rc" "部署清单解析失败时不执行残缺 profile"
+  DEPLOYMENTS_DIR="$bad" bash "$ROOT/src/bin/setup.sh" --dry-run >/dev/null 2>&1; rc=$?
+  assert_ne 0 "$rc" "无法加载部署清单时默认选择失败"
+  DEPLOYMENTS_DIR="$bad" bash "$ROOT/src/bin/setup.sh" --pick git --dry-run >/dev/null 2>&1; rc=$?
+  assert_rc_eq 0 "$rc" "--pick 不依赖部署清单"
 }
 
 test_events_json() {
@@ -2550,7 +2580,7 @@ EOF
 test_ui_ignores_and_docs() {
   local gi; gi="$(cat "$ROOT/.gitignore")"
   assert_contains "$gi" "src/config/ui.env" "忽略 ui.env"
-  assert_contains "$gi" "var/" "忽略 var/"
+  assert_contains "$gi" "var/" "忽略运行态目录 var"
   assert_contains "$gi" "__pycache__/" "忽略 __pycache__"
   local rd; rd="$(cat "$ROOT/README.md")"
   assert_contains "$rd" "./src/bin/ui.sh" "README 启动说明"
@@ -2627,9 +2657,9 @@ test_setup_run_end() {
 
 test_ui_python_suite() {
   local out rc
-  out=$(cd "$ROOT" && "$PY_BIN" -m unittest src/tests/test_ui_server.py 2>&1); rc=$?
-  assert_rc_eq 0 "$rc" "Python UI 测试通过"
-  assert_contains "$out" "OK" "Python UI 测试输出 OK"
+  out=$(cd "$ROOT" && "$PY_BIN" -m unittest src/tests/test_ui_server.py src/tests/test_db.py 2>&1); rc=$?
+  assert_rc_eq 0 "$rc" "Python UI/DB 测试通过"
+  assert_contains "$out" "OK" "Python UI/DB 测试输出 OK"
 }
 
 test_ui_node_suite() {
@@ -2647,8 +2677,24 @@ test_ui_node_suite() {
     return 0
   fi
   out=$(cd "$ROOT" && "$NODE_BIN" --test src/tests/test_app_js.js src/tests/test_demos.js 2>&1); rc=$?
-  assert_rc_eq 0 "$rc" "Node 前端测试通过"
-  assert_contains "$out" "# fail 0" "Node 前端测试无失败"
+  assert_rc_eq 0 "$rc" "Node 前端与 Demo 测试通过"
+  assert_contains "$out" "# fail 0" "Node 前端与 Demo 测试无失败"
+}
+
+test_bootstrap_script() {
+  local out rc db="$TESTDIR/bootstrap.db"
+  out=$(bash "$ROOT/src/bin/bootstrap.sh" --db "$db" 2>&1); rc=$?
+  assert_rc_eq 0 "$rc" "bootstrap.sh 返回 0：$out"
+  assert_file_exists "$db" "生成 SQLite 数据库"
+  out=$("$PY_BIN" - "$db" <<'PYDB'
+import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+assert c.execute("select count(*) from tools").fetchone()[0]==104
+assert c.execute("select count(*) from deployments").fetchone()[0]==4
+print("ok")
+PYDB
+)
+  assert_eq ok "$out" "数据库包含 104 工具 / 4 部署"
 }
 
 # ===========================================================================
@@ -2759,26 +2805,27 @@ test_export_writes_profile() {
   register_pkg_tool pkg-a apt "a"
   register_pkg_tool pkg-b apt "b"
   register_config_tool cfg-a cfga
-  printf 'a\n' >"$TESTDIR/apt-installed"
+  printf 'a
+' >"$TESTDIR/apt-installed"
   state_record cfg-a cfga ~/.cfg-a
-  EXPORT_OUTPUT="$TESTDIR/out.conf"
+  EXPORT_OUTPUT="$TESTDIR/out.json"
   local out rc
   out=$(export_run 2>&1); rc=$?
   assert_rc_eq 0 "$rc" "export 返回 0"
   assert_contains "$out" "已导出" "提示已导出"
-  assert_file_exists "$TESTDIR/out.conf" "生成了 profile 文件"
+  assert_file_exists "$TESTDIR/out.json" "生成了部署清单文件"
   local body
-  body="$(cat "$TESTDIR/out.conf")"
-  assert_contains "$body" "pkg-a" "包含已安装的包"
-  assert_contains "$body" "cfg-a" "包含已应用的配置"
-  assert_not_contains "$body" "pkg-b" "不含未安装的包"
-  assert_contains "$body" "[out]" "profile 名来自文件名"
+  body="$(cat "$TESTDIR/out.json")"
+  assert_contains "$body" '"pkg-a"' "包含已安装的包"
+  assert_contains "$body" '"cfg-a"' "包含已应用的配置"
+  assert_not_contains "$body" '"pkg-b"' "不含未安装的包"
+  assert_contains "$body" '"name": "out"' "profile 名来自文件名"
 }
 
 test_export_empty_state_fails() {
   catalog_reset
   register_pkg_tool pkg-a apt "a"
-  EXPORT_OUTPUT="$TESTDIR/none.conf"
+  EXPORT_OUTPUT="$TESTDIR/none.json"
   local out rc
   out=$(export_run 2>&1); rc=$?
   assert_rc_eq 1 "$rc" "空状态返回 1"
@@ -2788,12 +2835,13 @@ test_export_empty_state_fails() {
 test_export_profile_name_from_path() {
   catalog_reset
   register_pkg_tool pkg-a apt "a"
-  printf 'a\n' >"$TESTDIR/apt-installed"
-  EXPORT_OUTPUT="$TESTDIR/src/profiles/gen.conf"
+  printf 'a
+' >"$TESTDIR/apt-installed"
+  EXPORT_OUTPUT="$TESTDIR/profiles/gen.json"
   mkdir -p -- "$TESTDIR/profiles"
   export_run >/dev/null 2>&1
-  assert_file_exists "$TESTDIR/src/profiles/gen.conf" "按 --output 路径生成"
-  assert_contains "$(cat "$TESTDIR/src/profiles/gen.conf")" "[gen]" "profile 名取自文件名"
+  assert_file_exists "$TESTDIR/profiles/gen.json" "按 --output 路径生成"
+  assert_contains "$(cat "$TESTDIR/profiles/gen.json")" '"name": "gen"' "profile 名取自文件名"
 }
 
 # 回归：export 产出的 profile 必须能被 profile_load_file 原样读回。
@@ -2805,51 +2853,49 @@ test_export_output_roundtrips_through_parser() {
   register_pkg_tool pkg-a apt "a"
   register_pkg_tool pkg-b apt "b"
   register_config_tool cfg-a cfga
-  printf 'a\nb\n' >"$TESTDIR/apt-installed"
+  printf 'a
+b
+' >"$TESTDIR/apt-installed"
   state_record cfg-a cfga ~/.cfg-a
-  EXPORT_OUTPUT="$TESTDIR/rt.conf"
+  EXPORT_OUTPUT="$TESTDIR/rt.json"
   export_run >/dev/null 2>&1
-  assert_file_exists "$TESTDIR/rt.conf" "生成了 profile"
-
-  # 每个非注释、非空行都必须落在某个 [名字] 段内：这是解析器的硬约束
-  local bad_line
-  bad_line="$(awk '
-    /^[[:space:]]*$/ { next }
-    /^[[:space:]]*#/  { next }
-    /^\[[^]]+\]$/    { insec = 1; next }
-    { if (!insec) print NR": "$0 }
-  ' "$TESTDIR/rt.conf")"
-  assert_eq "" "$bad_line" "导出文件中没有段外键值行"
+  assert_file_exists "$TESTDIR/rt.json" "生成了部署清单"
 
   profile_reset
   local rc
-  profile_load_file "$TESTDIR/rt.conf" >/dev/null 2>&1; rc=$?
+  profile_load_file "$TESTDIR/rt.json" >/dev/null 2>&1; rc=$?
   assert_rc_eq 0 "$rc" "导出文件可被 profile_load_file 解析"
-  # export.sh 用 ", " 连接，这里同样按 ", " 归一化后再比对
   assert_eq "pkg-a pkg-b cfg-a" "${PROF_TOOLS[rt]//, / }" "tools 原样读回"
 }
 
 # 回归：profiles 目录里只要有一个文件解析失败，整目录加载就中止，
 # 排在其后的 profile（如 default 依赖的 minimal）全部读不到，
 # 于是 default/dev 报「extends 指向未知 profile」。export 的默认产物
-# exported.conf 正好按字母序排在 minimal 之前，最容易被这条路径坑到。
+# exported.json 排在 minimal 之前，最容易被这条路径坑到。
 test_exported_profile_does_not_break_sibling_profiles() {
   local dir="$TESTDIR/profiles" rc
   mkdir -p "$dir"
-  printf '[base]\ntools=git-cli\n' >"$dir/aa-base.conf"
-  printf '[default]\nextends=base\ntools=ssh\n' >"$dir/bb-default.conf"
+  cp "$ROOT/src/deployments/catalog.json" "$dir/catalog.json"
+  cat >"$dir/aa-base.json" <<'JSON'
+{"schema_version":1,"kind":"deployment","name":"base","desc":"","extends":"","tools":["git-cli"]}
+JSON
+  cat >"$dir/bb-default.json" <<'JSON'
+{"schema_version":1,"kind":"deployment","name":"default","desc":"","extends":"base","tools":["ssh"]}
+JSON
 
   catalog_reset
   register_pkg_tool pkg-a apt "a"
-  printf 'a\n' >"$TESTDIR/apt-installed"
-  EXPORT_OUTPUT="$dir/zz-exported.conf"
+  printf 'a
+' >"$TESTDIR/apt-installed"
+  EXPORT_OUTPUT="$dir/zz-exported.json"
   export_run >/dev/null 2>&1
-  assert_file_exists "$dir/zz-exported.conf" "导出到同一目录"
+  assert_file_exists "$dir/zz-exported.json" "导出到同一目录"
 
   profile_reset
   profile_load "$dir" >/dev/null 2>&1; rc=$?
-  assert_rc_eq 0 "$rc" "含导出产物的 profiles 目录仍可整体加载"
-  assert_eq "git-cli ssh" "$(profile_tokens default | tr '\n' ' ' | sed 's/ $//')" \
+  assert_rc_eq 0 "$rc" "含导出产物的部署目录仍可整体加载"
+  assert_eq "git-cli ssh" "$(profile_tokens default | tr '
+' ' ' | sed 's/ $//')" \
     "default 仍能解析出 extends 链上的工具"
 }
 
@@ -2875,11 +2921,10 @@ test_win_export_roundtrip() {
     return 0
   fi
 
-  local out="$TESTDIR/win-exported.conf" rc
+  local out="$TESTDIR/win-exported.json" rc
   "$ps" -NoProfile -ExecutionPolicy Bypass -File "$ROOT/src/bin/setup.ps1" \
     export --output "$out" >/dev/null 2>&1; rc=$?
   if [[ "$rc" -ne 0 ]]; then
-    # Windows 专属依赖（winget 等）缺失时不算本用例失败
     assert_true "setup.ps1 export 因环境不可用而跳过（rc=$rc）" true
     return 0
   fi
@@ -2887,16 +2932,18 @@ test_win_export_roundtrip() {
 
   profile_reset
   profile_load_file "$out" >/dev/null 2>&1; rc=$?
-  assert_rc_eq 0 "$rc" "Windows 导出的 profile 可被 Bash 解析器读回"
+  assert_rc_eq 0 "$rc" "Windows 导出的部署清单可被 Bash 解析器读回"
 
-  # 生成的 profile 还要能真的被两个引擎各自加载一次
   local dir="$TESTDIR/winprofiles"
   mkdir -p "$dir"
-  cp -- "$out" "$dir/win.conf"
-  printf '[base]\ntools=git-cli\n' >"$dir/aa-base.conf"
+  cp "$ROOT/src/deployments/catalog.json" "$dir/catalog.json"
+  cp -- "$out" "$dir/win.json"
+  cat >"$dir/aa-base.json" <<'JSON'
+{"schema_version":1,"kind":"deployment","name":"base","desc":"","extends":"","tools":["git-cli"]}
+JSON
   profile_reset
   profile_load "$dir" >/dev/null 2>&1; rc=$?
-  assert_rc_eq 0 "$rc" "Windows 导出产物不破坏同目录其它 profile"
+  assert_rc_eq 0 "$rc" "Windows 导出产物不破坏同目录其它部署清单"
 }
 
 # 回归：curl / wget 在 PowerShell 里是 Invoke-WebRequest 的内置别名，
@@ -3043,28 +3090,17 @@ test_win_catalog_missing_win_backend_message() {
   fi
   local catdir="$TESTDIR/badcatalog"
   mkdir -p "$catdir"
-  cat >"$catdir/test.catalog" <<'EOF'
-[good-one]
-type=package
-backend=winget
-packages=Good.One
-platforms=linux,win
-win_backend=winget
-win_packages=Good.One
-win_commands=good
-desc=合法条目
-
-[bad-one]
-type=package
-backend=winget
-packages=Bad.One
-platforms=linux,win
-desc=缺 win_backend 的条目
-EOF
+  cat >"$catdir/catalog.json" <<'JSON'
+{"schema_version":1,"kind":"catalog","tools":{
+  "good-one":{"type":"package","backend":"winget","packages":"Good.One","platforms":["linux","win"],"win_backend":"winget","win_packages":"Good.One","win_commands":"good","desc":"合法条目"},
+  "bad-one":{"type":"package","backend":"winget","packages":"Bad.One","platforms":["linux","win"],"desc":"缺 win_backend 的条目"}
+}}
+JSON
   local script="$TESTDIR/probe-catalog.ps1"
   cat >"$script" <<'PS'
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Continue'
+$script:ProjectDir = $env:OSC_PROJECT_DIR
 . (Join-Path $env:OSC_PROJECT_DIR 'src\engine\lib-win\Log.ps1')
 . (Join-Path $env:OSC_PROJECT_DIR 'src\engine\lib-win\Util.ps1')
 . (Join-Path $env:OSC_PROJECT_DIR 'src\engine\lib-win\Catalog.ps1')
@@ -3161,7 +3197,7 @@ test_win_ssh_keygen_empty_passphrase() {
   assert_file_exists "$home/.ssh/id_ed25519" "空口令下私钥被生成"
   assert_file_exists "$home/.ssh/id_ed25519.pub" "空口令下公钥被生成"
   assert_contains "$out" "SSH 密钥就绪" "动作报告密钥就绪"
-  assert_contains "$(cat "$TESTDIR/win-var/state/manifest.conf" 2>/dev/null)" "ssh|" "清单记录 ssh"
+  assert_contains "$(cat "$TESTDIR/win-state/manifest.conf" 2>/dev/null)" "ssh|" "清单记录 ssh"
 
   # verify 必须认这把钥匙（存在性 + ACL），remove 必须按记录删掉
   out="$(USERPROFILE="$home" OSC_STATE_DIR="$TESTDIR/win-state" \
@@ -3764,7 +3800,7 @@ PS
   assert_contains "$out" "cached_query=[2.39.1]" "建好索引后查询走内存"
 }
 
-# 回归：Import-UserConfig 必须加载 src/config/ui.env（Web UI 写的参数层）。
+# 回归：Import-UserConfig 必须加载 config/ui.env（Web UI 写的参数层）。
 # Bash 侧 load_user_config 是 versions.env → user.env → ui.env 三层，Windows
 # 侧原先只读前两层：UI 改的参数写进 ui.env 后无人读取，页面显示成功而引擎
 # 用的还是 user.env / 引擎默认值，且没有任何提示。两个引擎因此对同一份
@@ -3810,9 +3846,9 @@ Write-Host ("quote_cases_bad={0}" -f $bad)
 # --- three-layer precedence: versions.env -> user.env -> ui.env ---
 $dir = Join-Path $env:OSC_TEST_DIR 'cfg'
 $null = New-Item -ItemType Directory -Path (Join-Path $dir 'config') -Force
-Set-Content -LiteralPath (Join-Path $dir 'src\config\versions.env') -Value "SAME=versions`nONLY_V=1" -Encoding UTF8
-Set-Content -LiteralPath (Join-Path $dir 'src\config\user.env')   -Value "SAME=user`nONLY_U=1" -Encoding UTF8
-Set-Content -LiteralPath (Join-Path $dir 'src\config\ui.env')     -Value "SAME=ui`nONLY_UI='a b'" -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $dir 'config\versions.env') -Value "SAME=versions`nONLY_V=1" -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $dir 'config\user.env')   -Value "SAME=user`nONLY_U=1" -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $dir 'config\ui.env')     -Value "SAME=ui`nONLY_UI='a b'" -Encoding UTF8
 $null = Import-UserConfig -ProjectDir $dir
 Write-Host ("SAME=[{0}] ONLY_V=[{1}] ONLY_UI=[{2}]" -f $env:SAME, $env:ONLY_V, $env:ONLY_UI)
 PS
@@ -3858,7 +3894,7 @@ test_setup_fix_requires_verify() {
 
 test_setup_output_requires_export() {
   local out rc
-  out=$(timeout 30 bash "$ROOT/src/bin/setup.sh" install --pick pkg --output /tmp/x.conf 2>&1); rc=$?
+  out=$(timeout 30 bash "$ROOT/src/bin/setup.sh" install --pick pkg --output /tmp/x.json 2>&1); rc=$?
   assert_rc_eq 2 "$rc" "--output 非 export 时报错退出 2"
   assert_contains "$out" "--output 只能与 export" "错误信息明确"
 }
@@ -3872,7 +3908,7 @@ test_setup_doctor_needs_no_selection() {
 
 test_setup_export_needs_no_selection() {
   local out rc
-  out=$(timeout 90 bash "$ROOT/src/bin/setup.sh" export --output "$TESTDIR/no-sel.conf" 2>&1); rc=$?
+  out=$(timeout 90 bash "$ROOT/src/bin/setup.sh" export --output "$TESTDIR/no-sel.json" 2>&1); rc=$?
   # 本机若确有已装包则返回 0；若全无则返回 1。两种都说明它没要求 --pick/--profile/--all
   assert_contains "$out" "export：" "进入了 export 流程"
   assert_not_contains "$out" "未选择任何工具" "未因缺选择而失败"
@@ -3889,7 +3925,7 @@ test_setup_export_needs_no_selection() {
 # status/verify/doctor 一并不可用（单点故障放大）。
 # 这里锁住"pin 条目的 version 展开后非空"，防止新增条目时再踩这个坑。
 test_catalog_pin_versions_non_empty() {
-  catalog_load "$ROOT/src/catalog" >/dev/null 2>&1; rc=$?
+  catalog_load "$ROOT/src/deployments" >/dev/null 2>&1; rc=$?
   assert_rc_eq 0 "$rc" "真实 catalog 加载"
   local id n=0
   for id in "${CAT_ORDER[@]}"; do
@@ -3907,14 +3943,14 @@ test_catalog_pin_version_falls_back_when_env_empty() {
   local saved="${CODEX_VERSION:-__unset__}"
   CODEX_VERSION=""
   catalog_reset
-  catalog_load "$ROOT/src/catalog" >"$TESTDIR/load.out" 2>&1; rc=$?
+  catalog_load "$ROOT/src/deployments" >"$TESTDIR/load.out" 2>&1; rc=$?
   out="$(cat "$TESTDIR/load.out")"
   assert_rc_eq 0 "$rc" "版本变量为空时 catalog 仍能加载：$out"
   assert_eq "0.147.0" "${CAT_VERSION[codex]}" "空版本回落到默认锁定版本"
   if [[ "$saved" == "__unset__" ]]; then unset CODEX_VERSION; else CODEX_VERSION="$saved"; fi
 }
 
-# 回归：src/config/ui.env 里版本被置空时，整条命令链仍然可用。
+# 回归：config/ui.env 里版本被置空时，整条命令链仍然可用。
 # 起因：用户手动清空 Web UI 的版本输入框会写入 KEY=（空值），
 # 曾经导致 catalog 加载失败、所有动词瘫痪。
 test_empty_version_in_ui_env_does_not_break_engine() {
@@ -3950,7 +3986,7 @@ test_state_lock_pid_write_failure_leaves_no_deadlock() {
 # 起因：sysstat 实际提供 sar.sysstat（无 sar）、iotop 提供 iotop-py（无 iotop），
 # 写错会让 install 成功但 verify 永远失败。
 test_catalog_commands_match_real_binaries() {
-  catalog_load "$ROOT/src/catalog" >/dev/null 2>&1
+  catalog_load "$ROOT/src/deployments" >/dev/null 2>&1
   assert_eq "sar.sysstat" "${CAT_COMMANDS[sysstat]}" "sysstat 命令名（包提供 sar.sysstat）"
   assert_eq "iotop-py" "${CAT_COMMANDS[iotop]}" "iotop 命令名（包提供 iotop-py）"
   assert_eq "nc" "${CAT_COMMANDS[netcat]}" "netcat 命令名（update-alternatives 提供 nc）"
@@ -4055,6 +4091,7 @@ run_test 'setup 拒绝残缺 profiles'                     test_setup_rejects_br
 run_test 'ui.sh 启动器参数'                            test_ui_launcher
 run_test 'Web UI 忽略规则与文档'                       test_ui_ignores_and_docs
 run_test 'Web UI Python 单元测试'                      test_ui_python_suite
+run_test 'bootstrap 生成数据库'                         test_bootstrap_script
 run_test 'Web UI Node 前端测试'                        test_ui_node_suite
 run_test 'proxy verify 读取 TEST_URL 与超时配置'       test_proxy_verify_uses_configured_url_and_timeouts
 run_test 'mirrors 跳过/升级开关生效'                   test_mirrors_skip_and_upgrade_flags

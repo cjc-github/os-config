@@ -735,8 +735,8 @@ class CatalogCacheTests(unittest.TestCase):
         d = Path(self.tmp.name)
         self.project_dir = d
         (d / "static").mkdir()
-        (d / "src" / "catalog").mkdir(parents=True)
-        self.catalog_file = d / "src" / "catalog" / "data.catalog"
+        (d / "src" / "deployments").mkdir(parents=True)
+        self.catalog_file = d / "src" / "deployments" / "data.json"
         self.log_file = d / "calls.log"
         self.catalog_file.write_text(json.dumps({
             "catalog": [{"id": "git", "desc": "git", "type": "config"}],
