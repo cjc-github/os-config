@@ -14,7 +14,7 @@ function loadGlobal(file, name) {
 }
 
 test("yezixi cards: 40 cards, 4 doors x 10, points 1-10 each", () => {
-  const cards = loadGlobal("demos/yezixi-demo/data.js", "YEZIXI_CARDS");
+  const cards = loadGlobal("src/demos/yezixi-demo/data.js", "YEZIXI_CARDS");
   assert.equal(cards.length, 40);
   const doorValue = { "万贯": 4, "索子": 3, "文钱": 2, "十字": 1 };
   for (const door of Object.keys(doorValue)) {
@@ -34,7 +34,7 @@ test("yezixi cards: 40 cards, 4 doors x 10, points 1-10 each", () => {
 });
 
 test("card game demo cards have unique ids and fields", () => {
-  const cards = loadGlobal("demos/card-game-demo/data.js", "CARDS");
+  const cards = loadGlobal("src/demos/card-game-demo/data.js", "CARDS");
   assert.ok(Array.isArray(cards) && cards.length > 0);
   const ids = new Set();
   for (const card of cards) {

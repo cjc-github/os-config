@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 
-const app = require("../ui/static/app.js");
+const app = require("../src/os_config/web/static/app.js");
 
 test("statusLabel distinguishes install and verify phases", () => {
   assert.equal(app.statusLabel("ok"), "成功");
@@ -45,7 +45,7 @@ test("normalizeAdhocId mirrors the server id normalization", () => {
 });
 
 test("normalizeAdhocId strips every leading and trailing dash", () => {
-  // 与 src/engine/lib/profile.sh、src/ui/schema.py 的规则一致
+  // 与 src/os_config/engine/runtime.py、src/os_config/web/schema.py 的规则一致
   assert.equal(app.normalizeAdhocId("apt:x--"), "x");
   assert.equal(app.normalizeAdhocId("apt:x-"), "x");
   assert.equal(app.normalizeAdhocId("apt:-x"), null);

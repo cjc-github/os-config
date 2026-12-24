@@ -2,31 +2,36 @@
 # os-config .gitignore
 # ---------------------------------------------------------------------------
 
-# 运行日志与状态（src/engine 写入 var/logs、var/state；整个 var/ 不入库）
+# 运行时日志、状态与 SQLite（默认都在 var/ 下）
 var/
 *.log
 
-# npm 安装产物（npm 后端的全局/本地安装可能产生）
+# npm 安装产物
 node_modules/
 **/node_modules/
 */node_modules/
 
-# 备份文件（src/engine/lib/rollback.sh 写入 *.bak.<timestamp>.<pid>）
+# 备份文件
 *.bak
 *.bak.*
 
 # 用户私有配置（敏感信息：代理、token、个人偏好等，不进版本库）
-src/config/user.env
-src/config/ui.env
-src/config/*.local.env
+src/os_config/config/user.env
+src/os_config/config/ui.env
+src/os_config/config/*.local.env
 *.local.env
 
 # export 动词的默认产物（反映本机安装状态，因机器而异）
-src/deployments/exported.json
+src/os_config/deployments/exported.json
 
-# Python 缓存（src/ui、src/tests 下的 .py 编译产物）
+# Python / 测试 / 打包缓存
 __pycache__/
 *.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+.venv/
+venv/
 
 # 临时/中转文件
 *.tmp
@@ -40,7 +45,7 @@ __pycache__/
 *.swo
 *~
 
-# Agent 工作区数据（任务记忆等，本机生成，因会话而异）
+# Agent 工作区数据（本机生成，因会话而异）
 .workbuddy/
 
 # 系统 / OS 杂项
