@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "deployment",
+  "name": "default",
+  "desc": "默认环境：最小集 + 归档/传输 + 代理 + Node + AI CLI + 日志",
+  "extends": "minimal",
+  "tools": [
+    "@archive",
+    "@transfer",
+    "proxy",
+    "nodejs",
+    "@ai",
+    "syslog",
+    "nosuspend"
+  ]
+}

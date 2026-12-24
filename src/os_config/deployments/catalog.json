@@ -1,0 +1,1257 @@
+{
+  "schema_version": 1,
+  "kind": "catalog",
+  "tools": {
+    "ca-certificates": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "ca-certificates",
+      "commands": "",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "builtin",
+      "desc": "HTTPS CA 根证书",
+      "group": "core"
+    },
+    "curl": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "curl",
+      "commands": "curl",
+      "track": "latest",
+      "deps": [
+        "ca-certificates"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "builtin",
+      "win_commands": "curl",
+      "desc": "HTTP/HTTPS 命令行客户端",
+      "group": "core"
+    },
+    "wget": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "wget",
+      "commands": "wget",
+      "track": "latest",
+      "deps": [
+        "ca-certificates"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "winget",
+      "win_packages": "JernejSimoncic.Wget",
+      "win_commands": "wget",
+      "desc": "文件下载工具",
+      "group": "core"
+    },
+    "gnupg": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "gnupg",
+      "commands": "gpg",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "winget",
+      "win_packages": "GnuPG.GnuPG",
+      "win_commands": "gpg",
+      "desc": "GPG 密钥与签名工具",
+      "group": "core"
+    },
+    "lrzsz": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "lrzsz",
+      "commands": "rz",
+      "track": "latest",
+      "deps": [],
+      "desc": "ZMODEM rz/sz 文件传输",
+      "group": "transfer"
+    },
+    "rsync": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "rsync",
+      "commands": "rsync",
+      "track": "latest",
+      "deps": [],
+      "desc": "增量文件同步",
+      "group": "transfer"
+    },
+    "zip": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "zip",
+      "commands": "zip",
+      "track": "latest",
+      "deps": [],
+      "desc": "ZIP 压缩",
+      "group": "archive"
+    },
+    "unzip": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "unzip",
+      "commands": "unzip",
+      "track": "latest",
+      "deps": [],
+      "desc": "ZIP 解压",
+      "group": "archive"
+    },
+    "tar": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "tar",
+      "commands": "tar",
+      "track": "latest",
+      "deps": [],
+      "desc": "TAR 归档",
+      "group": "archive"
+    },
+    "gzip": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "gzip",
+      "commands": "gzip",
+      "track": "latest",
+      "deps": [],
+      "desc": "GZIP 压缩解压",
+      "group": "archive"
+    },
+    "bzip2": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "bzip2",
+      "commands": "bzip2",
+      "track": "latest",
+      "deps": [],
+      "desc": "BZIP2 压缩解压",
+      "group": "archive"
+    },
+    "xz": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "xz-utils",
+      "commands": "xz",
+      "track": "latest",
+      "deps": [],
+      "desc": "XZ 压缩解压",
+      "group": "archive"
+    },
+    "7zip": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "7zip",
+      "commands": "7z",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "winget",
+      "win_packages": "7zip.7zip",
+      "win_commands": "7z",
+      "desc": "7-Zip 压缩解压",
+      "group": "archive"
+    },
+    "unrar-free": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "unrar-free",
+      "commands": "unrar-free",
+      "track": "latest",
+      "deps": [],
+      "desc": "RAR 解压（自由实现）",
+      "group": "archive"
+    },
+    "ping": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "iputils-ping",
+      "commands": "ping",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "builtin",
+      "win_commands": "ping",
+      "desc": "网络连通性检查",
+      "group": "network"
+    },
+    "dnsutils": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "dnsutils",
+      "commands": "dig",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "builtin",
+      "win_commands": "nslookup",
+      "desc": "DNS 查询与诊断",
+      "group": "network"
+    },
+    "net-tools": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "net-tools",
+      "commands": "netstat",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "builtin",
+      "win_commands": "netstat",
+      "desc": "传统网络诊断命令",
+      "group": "network"
+    },
+    "traceroute": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "traceroute",
+      "commands": "traceroute",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "builtin",
+      "win_commands": "tracert",
+      "desc": "路由追踪",
+      "group": "network"
+    },
+    "tcpdump": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "tcpdump",
+      "commands": "tcpdump",
+      "track": "latest",
+      "deps": [],
+      "desc": "网络抓包",
+      "group": "network"
+    },
+    "telnet": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "telnet",
+      "commands": "telnet",
+      "track": "latest",
+      "deps": [],
+      "desc": "TCP 端口连通测试",
+      "group": "network"
+    },
+    "aria2": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "aria2",
+      "commands": "aria2c",
+      "track": "latest",
+      "deps": [],
+      "desc": "多协议下载工具",
+      "group": "network"
+    },
+    "htop": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "htop",
+      "commands": "htop",
+      "track": "latest",
+      "deps": [],
+      "desc": "交互式进程监控",
+      "group": "system"
+    },
+    "btop": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "btop",
+      "commands": "btop",
+      "track": "latest",
+      "deps": [],
+      "desc": "资源监控工具",
+      "group": "system"
+    },
+    "tree": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "tree",
+      "commands": "tree",
+      "track": "latest",
+      "deps": [],
+      "desc": "目录树展示",
+      "group": "system"
+    },
+    "lsof": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "lsof",
+      "commands": "lsof",
+      "track": "latest",
+      "deps": [],
+      "desc": "文件和端口占用查询",
+      "group": "system"
+    },
+    "jq": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "jq",
+      "commands": "jq",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "winget",
+      "win_packages": "jqlang.jq",
+      "win_commands": "jq",
+      "desc": "JSON 命令行处理",
+      "group": "system"
+    },
+    "tmux": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "tmux",
+      "commands": "tmux",
+      "track": "latest",
+      "deps": [],
+      "desc": "终端会话管理",
+      "group": "system"
+    },
+    "gnu-screen": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "screen",
+      "commands": "screen",
+      "track": "latest",
+      "deps": [],
+      "desc": "GNU Screen 终端会话管理",
+      "group": "system"
+    },
+    "strace": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "strace",
+      "commands": "strace",
+      "track": "latest",
+      "deps": [],
+      "desc": "系统调用跟踪",
+      "group": "system"
+    },
+    "file": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "file",
+      "commands": "file",
+      "track": "latest",
+      "deps": [],
+      "desc": "文件类型识别",
+      "group": "system"
+    },
+    "ripgrep": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "ripgrep",
+      "commands": "rg",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "winget",
+      "win_packages": "BurntSushi.ripgrep.MSVC",
+      "win_commands": "rg",
+      "desc": "高速文本搜索",
+      "group": "system"
+    },
+    "fd": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "fd-find",
+      "commands": "fdfind",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "winget",
+      "win_packages": "sharkdp.fd",
+      "win_commands": "fd",
+      "desc": "高速文件查找",
+      "group": "system"
+    },
+    "vim": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "vim",
+      "commands": "vim",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "winget",
+      "win_packages": "vim.vim",
+      "win_commands": "vim",
+      "desc": "Vim 编辑器",
+      "group": "editor"
+    },
+    "nano": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "nano",
+      "commands": "nano",
+      "track": "latest",
+      "deps": [],
+      "desc": "Nano 编辑器",
+      "group": "editor"
+    },
+    "gcc": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "build-essential",
+      "commands": "gcc",
+      "track": "latest",
+      "deps": [],
+      "desc": "C/C++ 编译工具链",
+      "group": "development"
+    },
+    "make": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "make",
+      "commands": "make",
+      "track": "latest",
+      "deps": [],
+      "desc": "Make 构建工具",
+      "group": "development"
+    },
+    "cmake": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "cmake",
+      "commands": "cmake",
+      "track": "latest",
+      "deps": [],
+      "desc": "CMake 构建工具",
+      "group": "development"
+    },
+    "ninja": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "ninja-build",
+      "commands": "ninja",
+      "track": "latest",
+      "deps": [],
+      "desc": "Ninja 构建工具",
+      "group": "development"
+    },
+    "pkg-config": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "pkg-config",
+      "commands": "pkg-config",
+      "track": "latest",
+      "deps": [],
+      "desc": "编译依赖查询",
+      "group": "development"
+    },
+    "autoconf": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "autoconf",
+      "commands": "autoconf",
+      "track": "latest",
+      "deps": [],
+      "desc": "Autoconf 构建工具",
+      "group": "development"
+    },
+    "automake": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "automake",
+      "commands": "automake",
+      "track": "latest",
+      "deps": [
+        "autoconf"
+      ],
+      "desc": "Automake 构建工具",
+      "group": "development"
+    },
+    "shellcheck": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "shellcheck",
+      "commands": "shellcheck",
+      "track": "latest",
+      "deps": [],
+      "desc": "Shell 静态检查",
+      "group": "development"
+    },
+    "nmap": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "nmap",
+      "commands": "nmap",
+      "track": "latest",
+      "deps": [],
+      "desc": "网络端口扫描与服务探测",
+      "group": "security"
+    },
+    "openssl": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "openssl",
+      "commands": "openssl",
+      "track": "latest",
+      "deps": [],
+      "desc": "TLS/证书/加解密工具箱",
+      "group": "security"
+    },
+    "age": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "age",
+      "commands": "age",
+      "track": "latest",
+      "deps": [],
+      "desc": "现代文件加密工具（X25519/ChaCha20）",
+      "group": "security"
+    },
+    "pass": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "pass",
+      "commands": "pass",
+      "track": "latest",
+      "deps": [
+        "gnupg"
+      ],
+      "desc": "基于 GPG 的命令行密码管理器",
+      "group": "security"
+    },
+    "lynis": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "lynis",
+      "commands": "lynis",
+      "track": "latest",
+      "deps": [],
+      "desc": "系统安全审计与加固检查",
+      "group": "security"
+    },
+    "rkhunter": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "rkhunter",
+      "commands": "rkhunter",
+      "track": "latest",
+      "deps": [],
+      "desc": "Rootkit 检测",
+      "group": "security"
+    },
+    "chkrootkit": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "chkrootkit",
+      "commands": "chkrootkit",
+      "track": "latest",
+      "deps": [],
+      "desc": "Rootkit 检测（chkrootkit）",
+      "group": "security"
+    },
+    "nikto": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "nikto",
+      "commands": "nikto",
+      "track": "latest",
+      "deps": [],
+      "desc": "Web 服务漏洞扫描",
+      "group": "security"
+    },
+    "tshark": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "tshark",
+      "commands": "tshark",
+      "track": "latest",
+      "deps": [],
+      "desc": "Wireshark 命令行抓包分析",
+      "group": "security"
+    },
+    "arp-scan": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "arp-scan",
+      "commands": "arp-scan",
+      "track": "latest",
+      "deps": [],
+      "desc": "局域网设备发现（ARP 扫描）",
+      "group": "security"
+    },
+    "mosh": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "mosh",
+      "commands": "mosh",
+      "track": "latest",
+      "deps": [
+        "openssh-client"
+      ],
+      "desc": "断线续连的 SSH 会话",
+      "group": "remote"
+    },
+    "sshfs": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "sshfs",
+      "commands": "sshfs",
+      "track": "latest",
+      "deps": [
+        "openssh-client"
+      ],
+      "desc": "通过 SSH 挂载远程目录",
+      "group": "remote"
+    },
+    "autossh": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "autossh",
+      "commands": "autossh",
+      "track": "latest",
+      "deps": [
+        "openssh-client"
+      ],
+      "desc": "自动重连的 SSH 隧道",
+      "group": "remote"
+    },
+    "sshpass": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "sshpass",
+      "commands": "sshpass",
+      "track": "latest",
+      "deps": [],
+      "desc": "非交互 SSH 认证（明文密码，慎用）",
+      "group": "remote"
+    },
+    "lftp": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "lftp",
+      "commands": "lftp",
+      "track": "latest",
+      "deps": [],
+      "desc": "FTP/FTPS/SFTP 客户端",
+      "group": "remote"
+    },
+    "rclone": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "rclone",
+      "commands": "rclone",
+      "track": "latest",
+      "deps": [],
+      "desc": "云存储同步（S3/OSS/Drive 等）",
+      "group": "remote"
+    },
+    "unison": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "unison",
+      "commands": "unison",
+      "track": "latest",
+      "deps": [],
+      "desc": "双向文件同步",
+      "group": "remote"
+    },
+    "netcat": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "netcat-openbsd",
+      "commands": "nc",
+      "track": "latest",
+      "deps": [],
+      "desc": "端口探测与原始 TCP/UDP 通信",
+      "group": "netutil"
+    },
+    "socat": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "socat",
+      "commands": "socat",
+      "track": "latest",
+      "deps": [],
+      "desc": "万能中继与端口转发",
+      "group": "netutil"
+    },
+    "mtr": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "mtr-tiny",
+      "commands": "mtr",
+      "track": "latest",
+      "deps": [],
+      "desc": "ping 与 traceroute 合体的链路诊断",
+      "group": "netutil"
+    },
+    "iperf3": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "iperf3",
+      "commands": "iperf3",
+      "track": "latest",
+      "deps": [],
+      "desc": "带宽测速",
+      "group": "netutil"
+    },
+    "whois": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "whois",
+      "commands": "whois",
+      "track": "latest",
+      "deps": [],
+      "desc": "域名注册信息查询",
+      "group": "netutil"
+    },
+    "iftop": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "iftop",
+      "commands": "iftop",
+      "track": "latest",
+      "deps": [],
+      "desc": "实时流量监控",
+      "group": "netutil"
+    },
+    "nethogs": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "nethogs",
+      "commands": "nethogs",
+      "track": "latest",
+      "deps": [],
+      "desc": "按进程查看网络流量",
+      "group": "netutil"
+    },
+    "ethtool": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "ethtool",
+      "commands": "ethtool",
+      "track": "latest",
+      "deps": [],
+      "desc": "网卡状态与协商参数",
+      "group": "netutil"
+    },
+    "httpie": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "httpie",
+      "commands": "http",
+      "track": "latest",
+      "deps": [],
+      "desc": "易用的 HTTP 客户端",
+      "group": "netutil"
+    },
+    "ncdu": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "ncdu",
+      "commands": "ncdu",
+      "track": "latest",
+      "deps": [],
+      "desc": "交互式磁盘占用分析",
+      "group": "systool"
+    },
+    "duf": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "duf",
+      "commands": "duf",
+      "track": "latest",
+      "deps": [],
+      "desc": "磁盘剩余空间概览",
+      "group": "systool"
+    },
+    "iotop": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "iotop",
+      "commands": "iotop-py",
+      "track": "latest",
+      "deps": [],
+      "desc": "按进程查看磁盘 IO",
+      "group": "systool"
+    },
+    "sysstat": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "sysstat",
+      "commands": "sar.sysstat",
+      "track": "latest",
+      "deps": [],
+      "desc": "系统性能采样（sar/iostat/mpstat）",
+      "group": "systool"
+    },
+    "fzf": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "fzf",
+      "commands": "fzf",
+      "track": "latest",
+      "deps": [],
+      "desc": "终端模糊查找",
+      "group": "systool"
+    },
+    "zsh": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "zsh",
+      "commands": "zsh",
+      "track": "latest",
+      "deps": [],
+      "desc": "Zsh（可配 oh-my-zsh）",
+      "group": "systool"
+    },
+    "direnv": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "direnv",
+      "commands": "direnv",
+      "track": "latest",
+      "deps": [],
+      "desc": "目录级环境变量管理",
+      "group": "systool"
+    },
+    "moreutils": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "moreutils",
+      "commands": "sponge",
+      "track": "latest",
+      "deps": [],
+      "desc": "sponge/ts/vidir 等补充文本工具",
+      "group": "systool"
+    },
+    "entr": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "entr",
+      "commands": "entr",
+      "track": "latest",
+      "deps": [],
+      "desc": "文件变更时触发命令",
+      "group": "systool"
+    },
+    "parallel": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "parallel",
+      "commands": "parallel",
+      "track": "latest",
+      "deps": [],
+      "desc": "GNU 并行执行",
+      "group": "systool"
+    },
+    "zstd": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "zstd",
+      "commands": "zstd",
+      "track": "latest",
+      "deps": [],
+      "desc": "Zstandard 高速压缩",
+      "group": "systool"
+    },
+    "gdb": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "gdb",
+      "commands": "gdb",
+      "track": "latest",
+      "deps": [],
+      "desc": "GNU 调试器",
+      "group": "devtool"
+    },
+    "ltrace": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "ltrace",
+      "commands": "ltrace",
+      "track": "latest",
+      "deps": [],
+      "desc": "库函数调用跟踪",
+      "group": "devtool"
+    },
+    "valgrind": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "valgrind",
+      "commands": "valgrind",
+      "track": "latest",
+      "deps": [],
+      "desc": "内存与性能分析",
+      "group": "devtool"
+    },
+    "sqlite3": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "sqlite3",
+      "commands": "sqlite3",
+      "track": "latest",
+      "deps": [],
+      "desc": "SQLite 命令行客户端",
+      "group": "devtool"
+    },
+    "mysql-client": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "mysql-client",
+      "commands": "mysql",
+      "track": "latest",
+      "deps": [],
+      "desc": "MySQL 命令行客户端",
+      "group": "devtool"
+    },
+    "postgresql-client": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "postgresql-client",
+      "commands": "psql",
+      "track": "latest",
+      "deps": [],
+      "desc": "PostgreSQL 命令行客户端",
+      "group": "devtool"
+    },
+    "redis-tools": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "redis-tools",
+      "commands": "redis-cli",
+      "track": "latest",
+      "deps": [],
+      "desc": "Redis 命令行客户端",
+      "group": "devtool"
+    },
+    "git-cli": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "git",
+      "commands": "git",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "winget",
+      "win_packages": "Git.Git",
+      "win_commands": "git",
+      "desc": "Git 版本控制",
+      "group": "config"
+    },
+    "openssh-client": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "openssh-client",
+      "commands": "ssh",
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "win_backend": "builtin",
+      "win_commands": "ssh",
+      "desc": "OpenSSH 客户端",
+      "group": "config"
+    },
+    "openssh-server": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "openssh-server",
+      "commands": "sshd",
+      "track": "latest",
+      "deps": [
+        "openssh-client"
+      ],
+      "desc": "OpenSSH 服务端（默认不选；用 --pick openssh-server 或写进 profile 启用）",
+      "group": "config"
+    },
+    "log-tools": {
+      "type": "package",
+      "backend": "apt",
+      "packages": "lnav bat logrotate",
+      "commands": "lnav batcat logrotate",
+      "track": "latest",
+      "deps": [],
+      "desc": "日志查看与轮转工具（lnav/bat/logrotate）",
+      "group": "config"
+    },
+    "mirrors": {
+      "type": "config",
+      "action": "mirrors",
+      "artifacts": [
+        "/etc/apt/sources.list.d/ubuntu.sources",
+        "/etc/apt/sources.list"
+      ],
+      "sudo": true,
+      "track": "latest",
+      "deps": [],
+      "desc": "切换 APT 镜像源为国内加速源",
+      "group": "config"
+    },
+    "proxy": {
+      "type": "config",
+      "action": "proxy",
+      "artifacts": [
+        "~/.bashrc"
+      ],
+      "win_artifacts": [
+        "${PSPROFILE}"
+      ],
+      "sudo": false,
+      "track": "latest",
+      "deps": [],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "desc": "推导代理地址并写入 shell 代理环境变量",
+      "group": "config"
+    },
+    "git": {
+      "type": "config",
+      "action": "git",
+      "artifacts": [
+        "~/.gitconfig",
+        "~/.config/git/config"
+      ],
+      "sudo": false,
+      "track": "latest",
+      "deps": [
+        "git-cli"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "desc": "配置 git 身份与代理",
+      "group": "config"
+    },
+    "ssh": {
+      "type": "config",
+      "action": "ssh",
+      "artifacts": [
+        "~/.ssh"
+      ],
+      "sudo": false,
+      "track": "latest",
+      "deps": [
+        "openssh-client"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "desc": "生成 SSH 用户密钥",
+      "group": "config"
+    },
+    "syslog": {
+      "type": "config",
+      "action": "syslog",
+      "artifacts": [
+        "/etc/systemd/journald.conf.d/99-os-config.conf",
+        "~/.bashrc",
+        "~/.local/bin/bat"
+      ],
+      "sudo": true,
+      "track": "latest",
+      "deps": [
+        "log-tools"
+      ],
+      "desc": "journald 限容与 oslogs 别名",
+      "group": "config"
+    },
+    "nosuspend": {
+      "type": "config",
+      "action": "nosuspend",
+      "artifacts": [],
+      "sudo": false,
+      "track": "latest",
+      "deps": [],
+      "desc": "关闭桌面息屏与自动锁屏",
+      "group": "config"
+    },
+    "nodejs": {
+      "type": "config",
+      "action": "nodejs",
+      "artifacts": [
+        "~/.nvm",
+        "~/.npmrc"
+      ],
+      "win_artifacts": [
+        "${HOME}\\AppData\\Roaming\\fnm\\node-versions",
+        "${HOME}\\.npmrc",
+        "${PSPROFILE}"
+      ],
+      "sudo": false,
+      "track": "latest",
+      "deps": [
+        "curl"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "desc": "通过版本管理器安装 Node LTS 并配置 npm 镜像",
+      "group": "runtime"
+    },
+    "claude": {
+      "type": "package",
+      "backend": "npm",
+      "packages": "${CLAUDE_CODE_PKG:-@anthropic-ai/claude-code}",
+      "version": "${CLAUDE_CODE_VERSION:-2.1.228}",
+      "commands": "claude",
+      "track": "pin",
+      "deps": [
+        "nodejs"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "desc": "Claude Code CLI",
+      "group": "ai"
+    },
+    "codex": {
+      "type": "package",
+      "backend": "npm",
+      "packages": "${CODEX_PKG:-@openai/codex}",
+      "version": "${CODEX_VERSION:-0.147.0}",
+      "commands": "codex",
+      "track": "pin",
+      "deps": [
+        "nodejs"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "desc": "OpenAI Codex CLI",
+      "group": "ai"
+    },
+    "opencode": {
+      "type": "package",
+      "backend": "npm",
+      "packages": "${OPENCODE_PKG:-opencode-ai}",
+      "version": "${OPENCODE_VERSION:-1.18.18}",
+      "commands": "opencode",
+      "track": "pin",
+      "deps": [
+        "nodejs"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "desc": "OpenCode CLI",
+      "group": "ai"
+    },
+    "gemini": {
+      "type": "package",
+      "backend": "npm",
+      "packages": "${GEMINI_PKG:-@google/gemini-cli}",
+      "version": "${GEMINI_VERSION:-0.66.0}",
+      "commands": "gemini",
+      "track": "pin",
+      "deps": [
+        "nodejs"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "desc": "Google Gemini CLI",
+      "group": "ai"
+    },
+    "qwen": {
+      "type": "package",
+      "backend": "npm",
+      "packages": "${QWEN_CODE_PKG:-@qwen-code/qwen-code}",
+      "version": "${QWEN_CODE_VERSION:-0.26.2}",
+      "commands": "qwen",
+      "track": "pin",
+      "deps": [
+        "nodejs"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "desc": "阿里 Qwen Code CLI",
+      "group": "ai"
+    },
+    "copilot": {
+      "type": "package",
+      "backend": "npm",
+      "packages": "${COPILOT_PKG:-@github/copilot}",
+      "version": "${COPILOT_VERSION:-1.0.105}",
+      "commands": "copilot",
+      "track": "pin",
+      "deps": [
+        "nodejs"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "desc": "GitHub Copilot CLI",
+      "group": "ai"
+    },
+    "iflow": {
+      "type": "package",
+      "backend": "npm",
+      "packages": "${IFLOW_PKG:-@iflow-ai/iflow-cli}",
+      "version": "${IFLOW_VERSION:-0.5.19}",
+      "commands": "iflow",
+      "track": "pin",
+      "deps": [
+        "nodejs"
+      ],
+      "platforms": [
+        "linux",
+        "win"
+      ],
+      "desc": "iFlow CLI（心流）",
+      "group": "ai"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "deployment",
+  "name": "minimal",
+  "desc": "最小可用：镜像源 + 核心工具 + git/ssh",
+  "extends": "",
+  "tools": [
+    "mirrors",
+    "@core",
+    "git",
+    "ssh"
+  ]
+}
