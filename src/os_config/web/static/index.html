@@ -49,61 +49,73 @@
     <div class="layout">
       <section class="panel tools-panel">
         <div class="panel-head">
-          <h2>工具清单</h2>
+          <div class="head-title">
+            <h2>工具清单</h2>
+            <span id="selection-count" class="selection-pill">已选 0</span>
+          </div>
           <div class="head-actions">
-            <button id="select-all" type="button" class="ghost">全选</button>
-            <button id="select-none" type="button" class="ghost">清空</button>
+            <button id="select-all" type="button" class="ghost tiny">全选</button>
+            <button id="select-none" type="button" class="ghost tiny">清空已选</button>
           </div>
         </div>
-        <div class="field">
-          <label for="preset">预设</label>
-          <select id="preset"></select>
-        </div>
-        <div class="field">
-          <label for="search">搜索</label>
-          <input id="search" type="search" placeholder="按名称或说明过滤" autocomplete="off">
-        </div>
-        <div class="field">
-          <label for="adhoc-input">内联包（apt: / npm: / snap:）</label>
-          <div class="adhoc-row">
-            <input id="adhoc-input" type="text" placeholder="apt:jq 或 npm:@scope/pkg" autocomplete="off">
-            <button id="adhoc-add" type="button" class="ghost">添加</button>
+        <div class="tool-controls">
+          <div class="preset-row">
+            <label for="preset">预设</label>
+            <select id="preset" aria-label="预设部署清单"></select>
+          </div>
+          <input id="search" type="search" placeholder="搜索名称、说明或中文分组" autocomplete="off" aria-label="搜索工具">
+          <div class="filter-row">
+            <div class="filter-chips" role="group" aria-label="工具范围筛选">
+              <button id="filter-all" type="button" class="filter-chip is-on" data-filter="all" aria-pressed="true">全部</button>
+              <button id="filter-selected" type="button" class="filter-chip" data-filter="selected" aria-pressed="false">已选 (0)</button>
+              <button id="filter-installed" type="button" class="filter-chip" data-filter="installed" aria-pressed="false">已安装 (0)</button>
+            </div>
+            <span id="visible-scope" class="scope-hint"></span>
           </div>
         </div>
         <div id="tool-list" class="tool-list"></div>
-        <details id="remove-section" class="remove">
-          <summary>卸载工具</summary>
-          <div class="remove-head">
-            <button id="remove-select-all" type="button" class="ghost tiny">全选</button>
+        <details id="adhoc-details" class="adhoc-details">
+          <summary>添加内联包（apt: / npm: / snap:）</summary>
+          <div class="adhoc-body">
+            <div class="adhoc-row">
+              <input id="adhoc-input" type="text" placeholder="apt:jq 或 npm:@scope/pkg" autocomplete="off">
+              <button id="adhoc-add" type="button" class="ghost">添加</button>
+            </div>
           </div>
-          <div id="remove-list" class="tool-list"></div>
-          <button id="remove-btn" type="button" class="danger">卸载所选</button>
         </details>
       </section>
 
       <section class="panel params-panel">
-        <div class="panel-head"><h2>参数</h2></div>
+        <div class="panel-head">
+          <div class="head-title">
+            <h2>参数</h2>
+            <span id="param-count" class="selection-pill" hidden>已修改 0</span>
+          </div>
+        </div>
         <div id="params-scroll" class="params-scroll">
           <div id="params" class="params"></div>
         </div>
-        <div class="options">
-          <label class="check-line">
-            <input id="keep-going" type="checkbox" checked>
-            <span>某项失败后继续执行其余项</span>
-          </label>
-          <p class="hint">关闭后：遇到失败立即回滚并停止。</p>
-          <label class="check-line">
-            <input id="verify-after" type="checkbox" checked>
-            <span>安装完成后执行校验</span>
-          </label>
-          <label class="check-line">
-            <input id="force" type="checkbox">
-            <span>强制重新执行（忽略已安装状态）</span>
-          </label>
-          <label class="check-line">
-            <input id="clear-secrets" type="checkbox">
-            <span>清除已保存的口令</span>
-          </label>
+        <div class="options exec-options">
+          <div class="options-title">执行选项</div>
+          <div class="options-grid">
+            <label class="check-line">
+              <input id="keep-going" type="checkbox" checked>
+              <span>失败后继续其余项</span>
+            </label>
+            <label class="check-line">
+              <input id="verify-after" type="checkbox" checked>
+              <span>安装后自动校验</span>
+            </label>
+            <label class="check-line">
+              <input id="force" type="checkbox">
+              <span>强制重新执行</span>
+            </label>
+            <label class="check-line" id="clear-secrets-wrap" hidden>
+              <input id="clear-secrets" type="checkbox">
+              <span>清除已保存的口令</span>
+            </label>
+          </div>
+          <p id="keep-going-hint" class="hint">开启时：某项失败后继续执行其余项；关闭后遇错立即停止并回滚。</p>
         </div>
       </section>
     </div>

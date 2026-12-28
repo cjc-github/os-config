@@ -25,6 +25,8 @@ const S = {
   viewedRunId: null,
   viewingHistory: false,
   historyRuns: [],
+  toolFilter: "all",
+  toolCollapsed: new Set(),
   eventSource: null,
   retries: 0,
   installed: [],
@@ -223,6 +225,50 @@ function canLoadHistory(running) {
   return !running;
 }
 
+const GROUP_LABELS = {
+  core: "基础组件", archive: "压缩归档", transfer: "传输与同步", network: "网络连接",
+  netutil: "网络诊断", security: "安全与加密", system: "系统工具", systool: "系统效率",
+  config: "环境与配置", development: "编译与构建", devtool: "调试与数据库", runtime: "运行时环境",
+  editor: "编辑器", remote: "远程协作", ai: "AI 编程助手", misc: "其他", "内联包": "内联包",
+};
+
+function groupLabel(key) {
+  return GROUP_LABELS[key] || key || "其他";
+}
+
+function groupSelectionState(ids, selectedSet) {
+  const list = Array.isArray(ids) ? ids : [];
+  let count = 0;
+  list.forEach((id) => { if (selectedSet.has(id)) count += 1; });
+  return {
+    total: list.length,
+    selected: count,
+    checked: list.length > 0 && count === list.length,
+    indeterminate: count > 0 && count < list.length,
+  };
+}
+
+function filterCatalogTools(tools, opts) {
+  const o = opts || {};
+  const query = String(o.query || "").trim().toLowerCase();
+  const mode = o.mode || "all";
+  const selected = o.selected || new Set();
+  const installed = o.installed || new Set();
+  return (Array.isArray(tools) ? tools : []).filter((tool) => {
+    if (!tool || !tool.id) return false;
+    if (mode === "selected" && !selected.has(tool.id)) return false;
+    if (mode === "installed" && !installed.has(tool.id)) return false;
+    if (!query) return true;
+    const haystack = (tool.id + " " + (tool.desc || "") + " " + groupLabel(tool.group)).toLowerCase();
+    return haystack.indexOf(query) !== -1;
+  });
+}
+
+function modifiedParamCount(params, resetCount) {
+  return Object.keys(params || {}).length + (Number(resetCount) || 0);
+}
+
+
 const VERB_LABELS = { install: "安装", update: "更新", remove: "卸载", verify: "校验", status: "状态" };
 
 function verbLabel(verb) {
@@ -324,109 +370,213 @@ function renderPreset() {
   });
 }
 
-// 分类标题行：类名 + 本类「全选 / 全不选」切换按钮。
-// ids 只传当前搜索过滤后仍可见的工具，行为与顶部全局全选保持一致。
-function groupHead(title, ids, rerender) {
+function installedIds() {
+  return new Set(S.installed.map((entry) => entry.id).filter(Boolean));
+}
+
+function isToolGroupOpen(groupName, query) {
+  if (query || S.toolFilter !== "all") return true;
+  return !S.toolCollapsed.has(groupName);
+}
+
+function toolGroupHead(groupName, ids, open, forcedOpen) {
   const head = make("div", null, "tool-group-head");
-  head.appendChild(make("h3", title, "tool-group-title"));
-  if (!ids.length) return head;
-  const allOn = ids.every((id) => S.selection.has(id));
-  const btn = make("button", allOn ? "全不选" : "全选", "ghost tiny");
-  btn.type = "button";
-  btn.disabled = isBusy();
-  btn.title = allOn ? "取消选择本类全部工具" : "选择本类全部工具";
-  btn.classList.toggle("is-on", allOn);
-  btn.addEventListener("click", () => {
-    if (isBusy()) return;
-    const turnOn = !ids.every((id) => S.selection.has(id));
-    ids.forEach((id) => {
-      if (turnOn) S.selection.add(id);
-      else S.selection.delete(id);
+  const toggle = make("button", null, "tool-group-toggle");
+  toggle.type = "button";
+  toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  if (forcedOpen) {
+    toggle.disabled = true;
+    toggle.title = "搜索或筛选时分组自动展开";
+  }
+  toggle.appendChild(make("span", open ? "∨" : ">", "group-chevron"));
+  toggle.appendChild(make("span", groupLabel(groupName), "tool-group-title"));
+  const st = groupSelectionState(ids, S.selection);
+  toggle.appendChild(make("span", st.selected + "/" + st.total, "tool-group-count"));
+  toggle.addEventListener("click", () => {
+    const list = $("tool-list");
+    const top = list.scrollTop;
+    if (open) S.toolCollapsed.add(groupName);
+    else S.toolCollapsed.delete(groupName);
+    renderTools();
+    list.scrollTop = top;
+  });
+  head.appendChild(toggle);
+
+  if (ids.length) {
+    const label = make("label", null, "group-check");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = st.checked;
+    box.indeterminate = st.indeterminate;
+    box.disabled = isBusy();
+    box.title = "选中/取消本组当前显示的 " + ids.length + " 项";
+    box.addEventListener("change", () => {
+      if (isBusy()) return;
+      const turnOn = box.checked;
+      ids.forEach((id) => {
+        if (turnOn) S.selection.add(id);
+        else S.selection.delete(id);
+      });
+      renderTools();
+      selectionChanged();
     });
-    rerender();
+    label.appendChild(box);
+    label.appendChild(make("span", "全选", "group-check-text"));
+    head.appendChild(label);
+  }
+  return head;
+}
+
+function filteredCatalog() {
+  return filterCatalogTools(S.catalog, {
+    query: $("search").value,
+    mode: S.toolFilter,
+    selected: S.selection,
+    installed: installedIds(),
+  });
+}
+
+function toolRow(tool) {
+  const line = make("label", null, "tool-row" + (S.selection.has(tool.id) ? " is-selected" : ""));
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.value = tool.id;
+  box.checked = S.selection.has(tool.id);
+  box.disabled = isBusy();
+  box.addEventListener("change", () => {
+    if (box.checked) S.selection.add(tool.id);
+    else S.selection.delete(tool.id);
+    line.classList.toggle("is-selected", box.checked);
+    if (S.toolFilter !== "all") {
+      renderTools();
+    } else {
+      syncToolGroupStates();
+    }
     selectionChanged();
   });
-  head.appendChild(btn);
-  return head;
+  line.appendChild(box);
+  const text = make("span", null, "tool-text");
+  text.appendChild(make("span", tool.id, "tool-id"));
+  if (tool.desc) text.appendChild(make("span", tool.desc, "tool-desc"));
+  line.appendChild(text);
+  const tags = make("span", null, "tool-tags");
+  if (installedIds().has(tool.id)) tags.appendChild(make("span", "已安装", "installed-tag"));
+  if (tool.sudo) tags.appendChild(make("span", "sudo", "sudo-tag"));
+  if (tags.childNodes.length) line.appendChild(tags);
+  return line;
+}
+
+// 单个勾选时只同步各组的全选状态与计数，不重建列表，保留焦点与滚动位置。
+function syncToolGroupStates() {
+  const byGroup = new Map();
+  filteredCatalog().forEach((tool) => {
+    const name = tool.group || "其他";
+    if (!byGroup.has(name)) byGroup.set(name, []);
+    byGroup.get(name).push(tool.id);
+  });
+  $("tool-list").querySelectorAll(".tool-group[data-group]").forEach((section) => {
+    const ids = byGroup.get(section.getAttribute("data-group")) || [];
+    const st = groupSelectionState(ids, S.selection);
+    const count = section.querySelector(".tool-group-count");
+    if (count) count.textContent = st.selected + "/" + st.total;
+    const box = section.querySelector(".group-check input");
+    if (box) {
+      box.checked = st.checked;
+      box.indeterminate = st.indeterminate;
+    }
+  });
 }
 
 function renderTools() {
   const list = $("tool-list");
+  const scrollTop = list.scrollTop;
   const query = ($("search").value || "").trim().toLowerCase();
+  const forcedOpen = Boolean(query || S.toolFilter !== "all");
   clear(list);
   const groups = new Map();
-  S.catalog.forEach((tool) => {
+  filteredCatalog().forEach((tool) => {
     const name = tool.group || "其他";
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name).push(tool);
   });
-  let shown = 0;
   groups.forEach((tools, groupName) => {
+    const open = isToolGroupOpen(groupName, query);
     const section = make("div", null, "tool-group");
-    const visible = tools.filter((tool) => {
-      const haystack = (tool.id + " " + (tool.desc || "")).toLowerCase();
-      return !query || haystack.indexOf(query) !== -1;
-    });
-    section.appendChild(groupHead(groupName, visible.map((tool) => tool.id), renderTools));
-    visible.forEach((tool) => {
-      shown += 1;
-      const line = make("label", null, "tool-row");
-      const box = document.createElement("input");
-      box.type = "checkbox";
-      box.value = tool.id;
-      box.checked = S.selection.has(tool.id);
-      box.disabled = isBusy();
-      box.addEventListener("change", () => {
-        if (box.checked) S.selection.add(tool.id);
-        else S.selection.delete(tool.id);
-        selectionChanged();
-      });
-      line.appendChild(box);
-      const text = make("span", null, "tool-text");
-      text.appendChild(make("span", tool.id, "tool-id"));
-      if (tool.desc) text.appendChild(make("span", tool.desc, "tool-desc"));
-      line.appendChild(text);
-      section.appendChild(line);
-    });
-    if (section.querySelectorAll(".tool-row").length) list.appendChild(section);
+    section.setAttribute("data-group", groupName);
+    section.appendChild(toolGroupHead(groupName, tools.map((t) => t.id), open, forcedOpen));
+    if (open) {
+      const body = make("div", null, "tool-group-body");
+      tools.forEach((tool) => body.appendChild(toolRow(tool)));
+      section.appendChild(body);
+    }
+    list.appendChild(section);
   });
-  const adhoc = Array.from(S.selection).filter((token) => !catalogId(token));
+  const adhoc = Array.from(S.selection).filter((token) =>
+    !catalogId(token) && (!query || token.toLowerCase().indexOf(query) !== -1));
   if (adhoc.length) {
     const section = make("div", null, "tool-group");
-    const visibleAdhoc = adhoc.filter((token) => !query || token.toLowerCase().indexOf(query) !== -1);
-    section.appendChild(groupHead("内联包", visibleAdhoc, renderTools));
-    visibleAdhoc.forEach((token) => {
-      const line = make("label", null, "tool-row");
+    section.setAttribute("data-group", "内联包");
+    section.appendChild(toolGroupHead("内联包", adhoc, true, forcedOpen));
+    const body = make("div", null, "tool-group-body");
+    adhoc.forEach((token) => {
+      const line = make("label", null, "tool-row is-selected");
       const box = document.createElement("input");
       box.type = "checkbox";
       box.value = token;
       box.checked = true;
       box.disabled = isBusy();
       box.addEventListener("change", () => {
-        if (!box.checked) {
-          S.selection.delete(token);
-          renderTools();
-        }
+        if (!box.checked) S.selection.delete(token);
+        renderTools();
         selectionChanged();
       });
       line.appendChild(box);
       line.appendChild(make("span", token, "tool-id"));
-      section.appendChild(line);
+      body.appendChild(line);
     });
-    if (section.querySelectorAll(".tool-row").length) list.appendChild(section);
+    section.appendChild(body);
+    list.appendChild(section);
   }
-  if (!shown && !adhoc.length) list.appendChild(make("p", "没有匹配的工具", "hint"));
+  if (!groups.size && !adhoc.length) {
+    const msg = query ? "没有匹配的工具，可调整搜索词或筛选范围"
+      : (S.toolFilter === "selected" ? "尚未选择任何工具"
+        : (S.toolFilter === "installed" ? "当前没有已记录安装的工具" : "暂无工具"));
+    list.appendChild(make("p", msg, "empty-hint"));
+  }
+  list.scrollTop = scrollTop;
+  updateToolToolbar();
+}
+
+function updateToolToolbar() {
+  const visible = visibleIds();
+  const allOn = visible.length > 0 && visible.every((id) => S.selection.has(id));
+  const selectAll = $("select-all");
+  if (selectAll) {
+    selectAll.textContent = allOn ? "全不选" : "全选";
+    selectAll.disabled = isBusy() || !visible.length;
+  }
+  const selectNone = $("select-none");
+  if (selectNone) selectNone.disabled = isBusy() || !S.selection.size;
+  $("selection-count").textContent = "已选 " + S.selection.size;
+  $("filter-selected").textContent = "已选 (" + S.selection.size + ")";
+  $("filter-installed").textContent = "已安装 (" + installedIds().size + ")";
+  document.querySelectorAll(".filter-chip[data-filter]").forEach((btn) => {
+    const active = btn.getAttribute("data-filter") === S.toolFilter;
+    btn.classList.toggle("is-on", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+  const shown = visible.length;
+  const total = S.catalog.length;
+  $("visible-scope").textContent = shown === total ? "共 " + total + " 项" : "显示 " + shown + " / " + total + " 项";
 }
 
 function visibleIds() {
-  const query = ($("search").value || "").trim().toLowerCase();
-  return S.catalog
-    .filter((tool) => !query || (tool.id + " " + (tool.desc || "")).toLowerCase().indexOf(query) !== -1)
-    .map((tool) => tool.id);
+  return filteredCatalog().map((tool) => tool.id);
 }
 
 function selectionChanged(resetPreset) {
   if (resetPreset !== false) $("preset").value = "";
+  updateToolToolbar();
   updateRunButton();
   renderParams();
   schedulePlan(300);
@@ -532,14 +682,28 @@ function currentValue(field) {
     : "";
 }
 
+function updateParamBadge() {
+  const badge = $("param-count");
+  const count = modifiedParamCount(S.params, S.resetParams.size);
+  badge.hidden = count === 0;
+  badge.textContent = "已修改 " + count;
+}
+
 function renderParams() {
   const box = $("params");
   clear(box);
   const groups = visibleGroups();
+  const hasSecret = groups.some((g) => (g.fields || []).some((f) => f.secret));
+  $("clear-secrets-wrap").hidden = !hasSecret;
+  updateParamBadge();
   if (!groups.length) {
-    box.appendChild(make("p", "选择工具后显示可调整的参数", "hint"));
+    const empty = make("div", null, "params-empty");
+    empty.appendChild(make("p", "所选工具没有需要调整的参数", "params-empty-title"));
+    empty.appendChild(make("p", "可直接使用下方执行选项运行；选择 Node.js、Git、代理、镜像源等工具时会在这里显示对应参数。", "hint"));
+    box.appendChild(empty);
     return;
   }
+
   groups.forEach((group) => {
     const section = make("details", null, "param-group");
     section.open = !S.collapsedGroups.has(group.id);
@@ -590,6 +754,7 @@ function renderParams() {
         } else {
           S.params[field.key] = input.value;
         }
+        updateParamBadge();
       });
       line.appendChild(input);
       const reset = make("button", "恢复默认", "ghost tiny");
@@ -597,6 +762,7 @@ function renderParams() {
       reset.addEventListener("click", () => {
         delete S.params[field.key];
         S.resetParams.add(field.key);
+        updateParamBadge();
         input.value = field.secret ? "" : defaultValue(field);
         if (field.secret) {
           input.placeholder = S.clearSecretsApplied.has(field.key) && S.secrets[field.key]
@@ -673,7 +839,6 @@ function updateRunButton() {
 function updateButtons() {
   const busy = isBusy();
   $("plan-btn").disabled = busy;
-  $("remove-btn").disabled = busy;
   $("status-btn").disabled = busy;
   updateRunButton();
 }
@@ -1096,7 +1261,7 @@ async function refreshInstalled() {
     S.installed = [];
     S.catalogTools = [];
   }
-  renderRemoveList();
+  renderTools();
 }
 
 function removeTargets() {
@@ -1119,34 +1284,6 @@ function removeTargets() {
     });
   });
   return Array.from(byId.values());
-}
-
-function renderRemoveList() {
-  const list = $("remove-list");
-  clear(list);
-  const btn = $("remove-select-all");
-  const targets = removeTargets();
-  if (!targets.length) {
-    list.appendChild(make("p", "没有可卸载的已安装工具", "hint"));
-    if (btn) btn.disabled = true;
-    return;
-  }
-  if (btn) {
-    btn.disabled = false;
-    btn.textContent = "全选";
-  }
-  targets.forEach((entry) => {
-    const line = make("label", null, "tool-row");
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.value = entry.id;
-    line.appendChild(box);
-    line.appendChild(make("span", entry.id + (entry.action ? " · " + entry.action : ""), "tool-id"));
-    if ((entry.artifacts || []).length) {
-      line.appendChild(make("span", " · " + entry.artifacts.join(" "), "hint"));
-    }
-    list.appendChild(line);
-  });
 }
 
 function openModal() {
@@ -1173,30 +1310,20 @@ function closeModal() {
   S.lastFocus = null;
 }
 
-function openRemoveModal() {
-  const picked = Array.from($("remove-list").querySelectorAll("input:checked")).map((b) => b.value);
-  if (!picked.length) {
-    toast("请先勾选要卸载的工具", "warn");
+// 顶栏动词选了 remove 时：用当前选中的工具走统一确认弹窗。
+function runRemoveWithConfirm(pick) {
+  if (!pick.length) {
+    toast("请先选择要卸载的工具", "warn");
     return;
   }
   const targets = new Map(removeTargets().map((entry) => [entry.id, entry]));
-  const details = picked.map((id) => {
+  const details = pick.map((id) => {
     const entry = targets.get(id);
     const artifacts = entry && entry.artifacts && entry.artifacts.length
       ? "（产物：" + entry.artifacts.join("、") + "）" : "";
     return id + artifacts;
   });
-  openConfirmModal("将卸载：" + details.join("；") + "。该操作会删除已写入的配置，确认继续？",
-    () => startRun("remove", picked));
-}
-
-// 顶栏动词选了 remove 时：用当前选中的工具走同一套确认弹窗。
-function runRemoveWithConfirm(pick) {
-  if (!pick.length) {
-    toast("请先选择工具", "warn");
-    return;
-  }
-  openConfirmModal("将卸载：" + pick.join("、") + "。该操作会删除已写入的配置，确认继续？",
+  openConfirmModal("将卸载 " + pick.length + " 项：" + details.join("；") + "。该操作会删除已安装包或已写入的配置，确认继续？",
     () => startRun("remove", pick));
 }
 
@@ -1367,6 +1494,10 @@ async function bootstrap() {
     const tools = Array.isArray(selection.tools) ? selection.tools : defaultProfileTools();
     S.selection = new Set([].concat(tools, selection.adhoc || []));
     S.resultPick = Array.from(S.selection);
+    collapseUnselectedGroups();
+    if (selection.verb && ["install", "update", "remove", "verify", "status"].indexOf(selection.verb) !== -1) {
+      $("verb").value = selection.verb;
+    }
     renderPreset();
     renderTools();
     renderParams();
@@ -1416,6 +1547,16 @@ function addAdhoc() {
   selectionChanged();
 }
 
+// 默认展开有选中项的分组、收起无选中项的分组；搜索或筛选时临时展开。
+function collapseUnselectedGroups() {
+  S.toolCollapsed = new Set();
+  const names = new Set(S.catalog.map((t) => t.group || "其他"));
+  names.forEach((name) => {
+    const hasSelected = S.catalog.some((t) => (t.group || "其他") === name && S.selection.has(t.id));
+    if (!hasSelected) S.toolCollapsed.add(name);
+  });
+}
+
 function wireEvents() {
   $("search").addEventListener("input", () => {
     renderTools();
@@ -1427,18 +1568,30 @@ function wireEvents() {
     const profile = S.profiles.find((p) => p.name === name);
     if (!profile) return;
     S.selection = new Set(profile.tools || []);
+    collapseUnselectedGroups();
     renderTools();
     selectionChanged(false);
   });
+  document.querySelectorAll(".filter-chip[data-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      S.toolFilter = btn.getAttribute("data-filter") || "all";
+      renderTools();
+    });
+  });
   $("select-all").addEventListener("click", () => {
     if (isBusy()) return;
-    visibleIds().forEach((id) => S.selection.add(id));
+    const ids = visibleIds();
+    const allOn = ids.length > 0 && ids.every((id) => S.selection.has(id));
+    ids.forEach((id) => {
+      if (allOn) S.selection.delete(id);
+      else S.selection.add(id);
+    });
     renderTools();
     selectionChanged();
   });
   $("select-none").addEventListener("click", () => {
     if (isBusy()) return;
-    visibleIds().forEach((id) => S.selection.delete(id));
+    S.selection.clear();
     renderTools();
     selectionChanged();
   });
@@ -1471,14 +1624,6 @@ function wireEvents() {
     startRun(verb);
   });
   $("verb").addEventListener("change", () => runPlan());
-  $("remove-btn").addEventListener("click", openRemoveModal);
-  $("remove-select-all").addEventListener("click", () => {
-    const boxes = Array.from($("remove-list").querySelectorAll("input[type=\"checkbox\"]"));
-    if (!boxes.length) return;
-    const turnOn = !boxes.every((b) => b.checked);
-    boxes.forEach((b) => { b.checked = turnOn; });
-    $("remove-select-all").textContent = turnOn ? "全不选" : "全选";
-  });
   $("confirm-cancel").addEventListener("click", closeModal);
   $("confirm-modal").addEventListener("click", (ev) => {
     if (ev.target === $("confirm-modal")) closeModal();
@@ -1557,6 +1702,10 @@ if (typeof module !== "undefined" && module.exports) {
     selectionResultIds: selectionResultIds,
     canLoadHistory: canLoadHistory,
     groupHistoryByDate: groupHistoryByDate,
+    groupLabel: groupLabel,
+    groupSelectionState: groupSelectionState,
+    filterCatalogTools: filterCatalogTools,
+    modifiedParamCount: modifiedParamCount,
     verbLabel: verbLabel,
     historyRunSummary: historyRunSummary,
     joinLogLines: joinLogLines,

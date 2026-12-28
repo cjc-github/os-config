@@ -103,6 +103,42 @@ test("historyRunSummary formats status badge, stats and truncated pick list", ()
 });
 
 
+test("groupLabel translates known groups and falls back to raw key", () => {
+  assert.equal(app.groupLabel("core"), "基础组件");
+  assert.equal(app.groupLabel("ai"), "AI 编程助手");
+  assert.equal(app.groupLabel("custom-group"), "custom-group");
+  assert.equal(app.groupLabel(""), "其他");
+});
+
+test("groupSelectionState reports tri-state checkbox flags", () => {
+  assert.deepEqual(app.groupSelectionState(["a", "b"], new Set(["a", "b"])), {
+    total: 2, selected: 2, checked: true, indeterminate: false,
+  });
+  assert.deepEqual(app.groupSelectionState(["a", "b"], new Set(["a"])), {
+    total: 2, selected: 1, checked: false, indeterminate: true,
+  });
+  assert.equal(app.groupSelectionState([], new Set()).checked, false);
+});
+
+test("filterCatalogTools filters by mode and searches Chinese group labels", () => {
+  const tools = [
+    { id: "git-cli", group: "config", desc: "Git" },
+    { id: "claude", group: "ai", desc: "Claude Code" },
+    { id: "zip", group: "archive", desc: "压缩" },
+  ];
+  const opts = { selected: new Set(["zip"]), installed: new Set(["claude"]) };
+  assert.deepEqual(app.filterCatalogTools(tools, { ...opts, mode: "selected" }).map((t) => t.id), ["zip"]);
+  assert.deepEqual(app.filterCatalogTools(tools, { ...opts, mode: "installed" }).map((t) => t.id), ["claude"]);
+  assert.deepEqual(app.filterCatalogTools(tools, { ...opts, query: "AI 编程" }).map((t) => t.id), ["claude"]);
+  assert.deepEqual(app.filterCatalogTools(tools, { ...opts, query: "GIT-CLI" }).map((t) => t.id), ["git-cli"]);
+});
+
+
+test("modifiedParamCount adds changed keys and reset markers", () => {
+  assert.equal(app.modifiedParamCount({ A: "1", B: "2" }, 3), 5);
+  assert.equal(app.modifiedParamCount(null, undefined), 0);
+});
+
 test("appendLogLine keeps raw stream order and drops the oldest line", () => {
   const lines = [];
   app.appendLogLine(lines, "git a", 4);
