@@ -35,7 +35,7 @@ def test_bootstrap_and_dry_run(sandbox):
     runner = CliRunner()
     res = runner.invoke(cli, ["bootstrap"])
     assert res.exit_code == 0, res.output
-    db = sandbox["root"] / "var" / "db" / "os-config.db"
+    db = sandbox["root"] / "data" / "os-config.db"
     assert db.is_file()
     conn = sqlite3.connect(db)
     try:

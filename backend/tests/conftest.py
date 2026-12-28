@@ -38,7 +38,7 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setenv("OS_CONFIG_CONFIG_DIR", str(config))
     monkeypatch.setenv("OS_CONFIG_STATE_DIR", str(state))
     monkeypatch.setenv("OS_CONFIG_LOG_DIR", str(logs))
-    monkeypatch.setenv("OS_CONFIG_DB", str(root / "var" / "db" / "os-config.db"))
+    monkeypatch.setenv("OS_CONFIG_DB", str(root / "data" / "os-config.db"))
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     data = {"root": root, "deployments": deployments, "config": config,
@@ -62,7 +62,7 @@ def rt_factory(sandbox):
             config_dir=sandbox["config"],
             state_dir=sandbox["state"],
             logs_dir=sandbox["logs"],
-            db_file=sandbox["root"] / "var" / "db" / "os-config.db",
+            db_file=sandbox["root"] / "data" / "os-config.db",
         )
         return Runtime(paths=paths, options=options or RuntimeOptions(), env=env,
                        log_file=sandbox["logs"] / "test.log")

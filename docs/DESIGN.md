@@ -5,7 +5,7 @@
 `os-config` 是一个声明式开发环境初始化与部署工具：
 
 - 用 `backend/os_config/deployments/*.json` 描述工具目录与部署清单（唯一事实来源）。
-- 通过 Pydantic 严格校验，SQLAlchemy 生成 SQLite 读模型 `var/db/os-config.db`。
+- 通过 Pydantic 严格校验，SQLAlchemy 生成 SQLite 读模型 `backend/data/os-config.db`。
 - 用 Python 单体引擎执行七动词：`install` / `update` / `remove` / `verify` / `status` / `export` / `doctor`。
 - 通过 Click 提供 CLI，通过 FastAPI 提供只监听本机的 Web UI。
 - 平台差异集中在 `platforms/` 与动作实现中，Linux 与 Windows 共用同一套编排逻辑。
@@ -43,7 +43,8 @@ frontend/
   demos/                  独立网页 Demo
   tests/                  Node Demo 测试
 scripts/                  start.* 一键启动与 setup / bootstrap / ui 兼容入口脚本
-var/                      运行时数据（gitignore）
+backend/data/             运行态数据（SQLite 与 state，gitignore）
+backend/logs/             运行日志（gitignore）
 ```
 
 ## 3. 数据层：JSON → SQLite
@@ -59,7 +60,7 @@ var/                      运行时数据（gitignore）
 `Orchestrator.run(verb, selected)`：
 
 1. 根据依赖闭包做拓扑排序（`graph.build_graph`），`remove` 逆序并提示依赖方。
-2. 写动词（含 `verify --fix`，非 dry-run）获取 `var/state/.lock` 并创建 manifest 快照。
+2. 写动词（含 `verify --fix`，非 dry-run）获取 `backend/data/state/.lock` 并创建 manifest 快照。
 3. 逐项执行：平台门 → `--no-sudo` 门 → dry-run 短路 → package 后端或 config 动作 → 记录 state。
 4. 失败默认中止并回滚本次文件改动与 manifest；`--keep-going` 保留成功项继续执行。
 5. 过程事件写入 JSONL（`OS_CONFIG_EVENTS`），供 Web UI 实时展示。
@@ -68,8 +69,8 @@ var/                      运行时数据（gitignore）
 
 ## 5. 状态与回滚
 
-- manifest：`var/state/manifest.conf`，行格式 `tool|action|artifact|timestamp`。
-- 动作私有状态：`var/state/actions/<name>/`（如 git 代理原值、mirrors 源备份、nodejs npmrc 原值）。
+- manifest：`backend/data/state/manifest.conf`，行格式 `tool|action|artifact|timestamp`。
+- 动作私有状态：`backend/data/state/actions/<name>/`（如 git 代理原值、mirrors 源备份、nodejs npmrc 原值）。
 - 回滚：`RollbackManager` 在写受管文件前备份；失败时恢复原文件/删除新建文件并清理临时文件。
 - 并发：`StateManager` 用原子 mkdir 锁目录，残留锁按 pid 探测后清理，只释放自己持有的锁。
 

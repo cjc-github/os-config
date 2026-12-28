@@ -44,9 +44,9 @@ class AppConfig:
             root=root,
             deployments_dir=self.deployments_dir or default_paths.deployments_dir,
             config_dir=self.config_dir or default_paths.config_dir,
-            state_dir=self.state_dir or (Path(root) / "var" / "state" if root else None),
-            logs_dir=self.logs_dir or (Path(root) / "var" / "logs" if root else None),
-            db_file=self.db_file or (Path(root) / "var" / "db" / "os-config.db" if root else None),
+            state_dir=self.state_dir or default_paths.state_dir,
+            logs_dir=self.logs_dir or default_paths.logs_dir,
+            db_file=self.db_file or default_paths.db_file,
         )
         self.root = self.paths.root
         self.state_dir = self.paths.state_dir

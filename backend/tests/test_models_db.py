@@ -52,7 +52,7 @@ def test_build_db_roundtrip(tmp_path):
     cat["tools"]["curl"]["group"] = "core"
     write_json(src / "catalog.json", cat)
 
-    db = tmp_path / "var" / "db.sqlite"
+    db = tmp_path / "data" / "db.sqlite"
     result = build_database(src, db)
     assert result.tools == 3
     assert result.deployments == 2

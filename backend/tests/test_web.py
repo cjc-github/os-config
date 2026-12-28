@@ -26,7 +26,7 @@ def setup_app(sandbox):
         config_dir=sandbox["config"],
         deployments_dir=sandbox["deployments"],
         logs_dir=sandbox["logs"],
-        db_file=sandbox["root"] / "var" / "db" / "os-config.db",
+        db_file=sandbox["root"] / "data" / "os-config.db",
         token="tok",
     )
     return TestClient(create_app(cfg))

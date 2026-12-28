@@ -2,8 +2,10 @@
 # os-config .gitignore
 # ---------------------------------------------------------------------------
 
-# 运行时日志、状态与 SQLite（默认都在 var/ 下）
+# 运行时日志、状态与 SQLite（默认在 backend/data/ 与 backend/logs/）
 var/
+backend/data/
+backend/logs/
 *.log
 
 # npm 安装产物

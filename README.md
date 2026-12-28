@@ -6,7 +6,7 @@
 backend/os_config/deployments/*.json
         │  Pydantic 校验 + SQLAlchemy 建库
         ▼
-var/db/os-config.db (SQLite)
+backend/data/os-config.db (SQLite)
         │
         ├── CLI：os-config / scripts/setup.sh（Click）
         ├── 引擎：install / update / remove / verify / status / export / doctor
@@ -90,7 +90,8 @@ scripts/
   start.sh / start.ps1   Linux/macOS 与 Windows 启动包装脚本
   setup.sh / .ps1 等     兼容入口脚本（setup / bootstrap / ui）
 docs/                    设计与功能文档
-var/                     运行态（SQLite、日志、state，gitignore）
+backend/data/            运行态数据（SQLite 与 state，gitignore）
+backend/logs/            运行日志（gitignore）
 ```
 
 ## 数据层
@@ -100,7 +101,7 @@ var/                     运行态（SQLite、日志、state，gitignore）
 - `catalog.json`：104 个工具/动作条目（字段：`type/backend/packages/version/commands/track/deps/desc/group/action/artifacts/sudo/platforms/win_*`）
 - `minimal.json` / `default.json` / `dev.json` / `ai.json`：内置部署清单（`name/desc/extends/tools/params`）
 
-Pydantic 在构建时严格校验 schema、id、字段类型、backend/track/action、deps 引用与 Windows 字段完整性；SQLAlchemy 将结果原子写入 `var/db/os-config.db`。JSON 变更后再次运行 CLI/UI/`bootstrap` 会自动检测并重建，失败不会破坏旧库。
+Pydantic 在构建时严格校验 schema、id、字段类型、backend/track/action、deps 引用与 Windows 字段完整性；SQLAlchemy 将结果原子写入 `backend/data/os-config.db`。JSON 变更后再次运行 CLI/UI/`bootstrap` 会自动检测并重建，失败不会破坏旧库。
 
 ```json
 {
@@ -133,7 +134,7 @@ Pydantic 在构建时严格校验 schema、id、字段类型、backend/track/act
 
 - 配置动作是 Python 模块（`backend/os_config/actions/`），统一实现 `apply/remove/verify/status`，包括 git、proxy、ssh、mirrors、syslog、nosuspend、nodejs。
 - 平台差异集中在 `backend/os_config/platforms/`：Linux 用 `.bashrc`/apt/gsettings，Windows 用 PowerShell profile/winget/fnm；动作通过 `Runtime` 的 `platform` 与命令适配层执行。
-- 状态层写 `var/state/manifest.conf`（`tool|action|artifact|timestamp`）、动作持久记录 `var/state/actions/<name>/`、写操作使用 `var/state/.lock` 独占锁；失败自动回滚本次改动的文件。
+- 状态层写 `backend/data/state/manifest.conf`（`tool|action|artifact|timestamp`）、动作持久记录 `backend/data/state/actions/<name>/`、写操作使用 `backend/data/state/.lock` 独占锁；失败自动回滚本次改动的文件。
 
 ## Web UI
 
@@ -153,7 +154,7 @@ HTTP 接口：
 - `POST /api/plan`、`/api/run`、`/api/sudo/check`、`POST /api/versions/latest`
 - `GET /api/lists`、`POST /api/lists`、`PUT /api/lists/{name}`、`DELETE /api/lists/{name}`（自定义清单存于 `custom-lists.json`）
 - `GET /api/events`（SSE 实时日志/事件）、`/api/history`
-- 前端构建产物输出到 `frontend/dist/`（被 gitignore），生产模式由后端托管；运行记录在 `var/state/ui/runs/<run_id>/`。
+- 前端构建产物输出到 `frontend/dist/`（被 gitignore），生产模式由后端托管；运行记录在 `backend/data/state/ui/runs/<run_id>/`。
 
 ## 开发与测试
 

@@ -4,7 +4,7 @@
 
 - JSON 唯一事实来源：`backend/os_config/deployments/catalog.json` + 内置部署清单 JSON
 - Pydantic 严格校验：schema/id/字段类型/backend/track/action/deps/Windows 字段/重复键
-- SQLAlchemy 2.0 + SQLite 原子建库：`var/db/os-config.db`，按源内容哈希自动重建
+- SQLAlchemy 2.0 + SQLite 原子建库：`backend/data/os-config.db`，按源内容哈希自动重建
 - 变量展开：`$VAR` / `${VAR}` / `${VAR:-默认值}`；desc/group/artifacts 不加载期展开
 - 部署清单继承 `extends`、`@分组`、`backend:包` 内联注册与去重
 
@@ -33,4 +33,4 @@
 
 - FastAPI，仅监听本机回环地址，一次性 token + HttpOnly cookie
 - 工具/参数展示与编辑、计划预览、任务执行、SSE 实时日志、历史回放
-- 写入 `ui.env`（0600，备份在 `var/state/ui/env-backups`）
+- 写入 `ui.env`（0600，备份在 `backend/data/state/ui/env-backups`）
