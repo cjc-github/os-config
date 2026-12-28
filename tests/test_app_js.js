@@ -160,3 +160,16 @@ test("appendLogLine keeps raw stream order and drops the oldest line", () => {
   app.appendLogLine(lines, "git c", 4);
   assert.deepEqual(lines, ["jq a", "git b", "jq b", "git c"]);
 });
+
+
+test("customProfiles returns only custom lists and tolerates bad input", () => {
+  const profiles = [{ name: "default", tools: ["git"] }, { name: "mine", custom: true, tools: ["git"] }];
+  assert.deepEqual(app.customProfiles(profiles), [profiles[1]]);
+  assert.deepEqual(app.customProfiles(null), []);
+});
+
+test("summarizeTokens truncates long tool lists with total count", () => {
+  assert.equal(app.summarizeTokens(["git", "curl"], 12), "git、curl");
+  assert.equal(app.summarizeTokens(["a", "b", "c"], 2), "a、b 等 3 项");
+  assert.equal(app.summarizeTokens([], 12), "");
+});

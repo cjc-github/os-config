@@ -66,8 +66,9 @@
         </div>
         <div class="tool-controls">
           <div class="preset-row">
-            <label for="preset">预设</label>
-            <select id="preset" aria-label="预设部署清单"></select>
+            <label for="preset">清单</label>
+            <select id="preset" aria-label="选择部署清单"></select>
+            <button id="manage-lists-btn" type="button" class="ghost tiny" title="新建、编辑或删除我的清单">管理清单</button>
           </div>
           <input id="search" type="search" placeholder="搜索名称、说明或中文分组" autocomplete="off" aria-label="搜索工具">
           <div class="filter-row">
@@ -198,6 +199,50 @@
     <div class="actions">
       <button id="confirm-cancel" type="button" class="ghost">取消</button>
       <button id="confirm-ok" type="button" class="danger">确认卸载</button>
+    </div>
+  </div>
+</div>
+
+<div id="list-modal" class="modal" hidden>
+  <div class="modal-card list-modal-card" role="dialog" aria-modal="true" aria-labelledby="list-modal-title">
+    <div class="list-modal-head">
+      <h3 id="list-modal-title">管理我的清单</h3>
+      <button id="list-modal-close" type="button" class="ghost tiny">关闭</button>
+    </div>
+    <p class="hint list-storage-hint">内置预设只读；自定义清单保存在本地 config/custom-lists.json（不进 git），在工具页下拉框可随时切换。</p>
+    <div class="list-modal-grid">
+      <div class="list-sidebar">
+        <div class="list-sidebar-head">
+          <strong>我的清单</strong>
+          <button id="list-new-btn" type="button" class="ghost tiny">+ 新建</button>
+        </div>
+        <div id="list-items" class="list-items"></div>
+        <details class="list-builtin-details">
+          <summary>查看内置预设（只读）</summary>
+          <div id="list-builtin-items" class="list-builtin-items"></div>
+        </details>
+      </div>
+      <div class="list-editor">
+        <div class="list-field">
+          <label for="list-name">清单名称</label>
+          <input id="list-name" type="text" maxlength="40" placeholder="例如：我的 AI 开发环境" autocomplete="off">
+        </div>
+        <div class="list-field">
+          <label for="list-desc">说明（可选）</label>
+          <input id="list-desc" type="text" maxlength="120" placeholder="一句话说明这份清单" autocomplete="off">
+        </div>
+        <div class="list-current-box">
+          <div class="list-current-title">当前页面勾选</div>
+          <p id="list-current-summary" class="hint"></p>
+        </div>
+        <div class="list-editor-actions">
+          <button id="list-apply-btn" type="button" class="primary" hidden>应用此清单</button>
+          <button id="list-save-btn" type="button" class="ghost">保存为新清单</button>
+          <button id="list-overwrite-btn" type="button" class="ghost" hidden>用当前勾选覆盖工具</button>
+          <button id="list-delete-btn" type="button" class="ghost danger-outline" hidden>删除清单</button>
+        </div>
+        <p class="hint list-editor-note">「新建/保存」会把右侧显示的当前页面勾选存成清单；已有清单可单独改名称与说明，或用当前勾选覆盖工具。</p>
+      </div>
     </div>
   </div>
 </div>

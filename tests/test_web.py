@@ -155,3 +155,83 @@ def test_installed_and_sudo(sandbox):
     assert "available" in res.json()
     res = client.post("/api/sudo/check", content="x", headers={**auth(), "Content-Type": "text/plain"})
     assert res.status_code == 415
+
+
+
+def test_custom_lists_crud_and_catalog_merge(sandbox):
+    import stat as stat_mod
+
+    client = setup_app(sandbox)
+    assert client.get("/api/lists").status_code == 401
+    assert client.post("/api/lists", json={}).status_code == 401
+    assert client.put("/api/lists/x", json={}).status_code == 401
+    assert client.delete("/api/lists/x").status_code == 401
+
+    builtin_names = [p["name"] for p in client.get("/api/catalog", headers=auth()).json()["profiles"]]
+    assert "default" in builtin_names
+
+    created = client.post("/api/lists", json={
+        "name": "  我的工具  ", "desc": " 常用环境 ", "tools": ["git", "npm:@scope/custom-pkg"],
+    }, headers=auth())
+    assert created.status_code == 201, created.text
+    item = created.json()["list"]
+    assert item["name"] == "我的工具" and item["desc"] == "常用环境"
+    assert item["tools"] == ["git", "npm:@scope/custom-pkg"]
+
+    stored_path = sandbox["config"] / "custom-lists.json"
+    assert stored_path.is_file()
+    assert stat_mod.S_IMODE(stored_path.stat().st_mode) == 0o600
+    assert json.loads(stored_path.read_text(encoding="utf-8"))["lists"][0]["name"] == "我的工具"
+
+    cat = client.get("/api/catalog", headers=auth()).json()
+    custom_entries = [p for p in cat["profiles"] if p.get("custom")]
+    assert custom_entries == [{"name": "我的工具", "desc": "常用环境", "tools": ["git", "npm:@scope/custom-pkg"], "custom": True}]
+    fresh_client = setup_app(sandbox)
+    fresh_cat = fresh_client.get("/api/catalog", headers=auth()).json()
+    assert [p["name"] for p in fresh_cat["profiles"] if not p.get("custom")] == builtin_names
+    assert len(fresh_client.get("/api/lists", headers=auth()).json()["lists"]) == 1
+    state_profiles = client.get("/api/state", headers=auth()).json()["profiles"]
+    assert any(p.get("custom") and p["name"] == "我的工具" for p in state_profiles)
+
+    renamed = client.put("/api/lists/我的工具", json={"name": "新名字", "desc": "更新说明"}, headers=auth())
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["list"]["tools"] == ["git", "npm:@scope/custom-pkg"]
+    assert client.delete("/api/lists/我的工具", headers=auth()).status_code == 404
+
+    overwritten = client.put("/api/lists/新名字", json={"tools": ["curl"]}, headers=auth())
+    assert overwritten.status_code == 200 and overwritten.json()["list"]["tools"] == ["curl"]
+    assert overwritten.json()["list"]["desc"] == "更新说明"
+
+    assert client.post("/api/lists", json={"name": "另一个", "tools": ["git"]}, headers=auth()).status_code == 201
+    assert client.put("/api/lists/另一个", json={"name": "新名字"}, headers=auth()).status_code == 409
+    assert client.post("/api/lists", json={"name": "新名字", "tools": ["git"]}, headers=auth()).status_code == 409
+    assert client.post("/api/lists", json={"name": "default", "tools": ["git"]}, headers=auth()).status_code == 409
+    assert client.put("/api/lists/另一个", json={"name": builtin_names[1]}, headers=auth()).status_code == 409
+
+    assert client.post("/api/lists", json={"name": "坏工具", "tools": ["no-such-tool"]}, headers=auth()).status_code == 400
+    assert client.post("/api/lists", json={"name": "空工具", "tools": []}, headers=auth()).status_code == 400
+    assert client.post("/api/lists", json={"name": "重复", "tools": ["git", "git"]}, headers=auth()).status_code == 400
+    assert client.post("/api/lists", json={"name": "冲突", "tools": ["git", "apt:git"]}, headers=auth()).status_code == 400
+    assert client.post("/api/lists", json={"name": "   ", "tools": ["git"]}, headers=auth()).status_code == 400
+    assert client.post("/api/lists", json={"name": "a\nb", "tools": ["git"]}, headers=auth()).status_code == 400
+    assert client.post("/api/lists", json={"name": "x" * 41, "tools": ["git"]}, headers=auth()).status_code == 400
+    assert client.put("/api/lists/不存在", json={"desc": "x"}, headers=auth()).status_code == 404
+
+    assert not (sandbox["config"] / "ui.env").exists()
+
+    assert client.delete("/api/lists/新名字", headers=auth()).status_code == 200
+    assert client.delete("/api/lists/另一个", headers=auth()).status_code == 200
+    assert client.get("/api/lists", headers=auth()).json()["lists"] == []
+    assert len(client.get("/api/catalog", headers=auth()).json()["profiles"]) == len(builtin_names)
+
+
+def test_custom_lists_corrupt_file_tolerance(sandbox):
+    path = sandbox["config"] / "custom-lists.json"
+    path.write_text("{broken json", encoding="utf-8")
+    client = setup_app(sandbox)
+    assert client.get("/api/lists", headers=auth()).status_code == 200
+    assert client.get("/api/lists", headers=auth()).json()["lists"] == []
+    assert client.get("/api/catalog", headers=auth()).status_code == 200
+    res = client.post("/api/lists", json={"name": "新", "tools": ["git"]}, headers=auth())
+    assert res.status_code == 500
+    assert path.read_text(encoding="utf-8") == "{broken json"

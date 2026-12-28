@@ -18,6 +18,7 @@ node_modules/
 # 用户私有配置（敏感信息：代理、token、个人偏好等，不进版本库）
 src/os_config/config/user.env
 src/os_config/config/ui.env
+src/os_config/config/custom-lists.json
 src/os_config/config/*.local.env
 *.local.env
 

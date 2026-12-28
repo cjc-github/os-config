@@ -618,6 +618,76 @@ def _latest_version_targets() -> list[tuple[str, str]]:
     return targets
 
 
+_CUSTOM_LIST_MAX_NAME = 40
+_CUSTOM_LIST_MAX_DESC = 120
+
+
+def _custom_lists_path(config: AppConfig) -> Path:
+    return config.config_dir / "custom-lists.json"
+
+
+def _load_custom_lists(config: AppConfig, *, strict: bool = False) -> list[dict]:
+    """读取本地自定义清单；页面加载时容忍缺失/损坏，写操作使用 strict=True 防止误覆盖。"""
+    path = _custom_lists_path(config)
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        if strict:
+            raise HTTPException(500, f"读取自定义清单失败：{exc}")
+        return []
+    try:
+        data = json.loads(raw)
+        items = data.get("lists") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise ValueError("missing lists")
+        out = []
+        for item in items:
+            if isinstance(item, dict) and isinstance(item.get("name"), str) and isinstance(item.get("tools"), list):
+                out.append({
+                    "name": item["name"],
+                    "desc": str(item.get("desc") or ""),
+                    "tools": [t for t in item["tools"] if isinstance(t, str)],
+                    "updated": str(item.get("updated") or ""),
+                })
+        return sorted(out, key=lambda x: x["name"])
+    except ValueError:
+        if strict:
+            raise HTTPException(500, "custom-lists.json 格式损坏，请先修复或删除该文件")
+        return []
+
+
+def _save_custom_lists(config: AppConfig, items: list[dict]) -> None:
+    path = _custom_lists_path(config)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps({"version": 1, "lists": items}, ensure_ascii=False, indent=2) + "\n"
+    fd, tmp = tempfile.mkstemp(prefix=".custom-lists.", dir=str(path.parent))
+    try:
+        os.chmod(tmp, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _validate_list_meta(name, desc) -> tuple[str, str]:
+    if not isinstance(name, str):
+        raise HTTPException(400, "清单名称必须是字符串")
+    clean_name = name.strip()
+    if not clean_name or len(clean_name) > _CUSTOM_LIST_MAX_NAME or schema._CONTROL_RE.search(clean_name):
+        raise HTTPException(400, f"清单名称需为 1-{_CUSTOM_LIST_MAX_NAME} 个字符，且不能包含控制字符")
+    clean_desc = desc.strip() if isinstance(desc, str) else None
+    if clean_desc is None or len(clean_desc) > _CUSTOM_LIST_MAX_DESC or schema._CONTROL_RE.search(clean_desc):
+        raise HTTPException(400, f"清单说明需不超过 {_CUSTOM_LIST_MAX_DESC} 个字符")
+    return clean_name, clean_desc
+
+
 def _safe_run_id(name: str) -> bool:
     return schema.safe_run_id(name) is not None
 
@@ -631,6 +701,7 @@ def create_app(config: AppConfig) -> FastAPI:
     app.state.event_bus = EventBus()
     app.state.run_lock = threading.Lock()
     app.state.lock_path = config.state_dir / "ui" / "run.lock"
+    app.state.lists_lock = threading.Lock()
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException):
@@ -655,9 +726,88 @@ def create_app(config: AppConfig) -> FastAPI:
         resp = FileResponse(candidate, headers={"Cache-Control": "no-cache"})
         return _cookie_response(resp, request)
 
+    def _custom_profile_entries() -> list[dict]:
+        return [{"name": item["name"], "desc": item["desc"], "tools": list(item["tools"]), "custom": True}
+                for item in _load_custom_lists(config)]
+
     @app.get("/api/catalog")
     def api_catalog(request: Request, _=Depends(_require_auth)):
-        return _cookie_response(JSONResponse(_load_catalog(app)), request)
+        # 自定义清单合并在缓存副本之外，避免污染内置 catalog 缓存
+        catalog = dict(_load_catalog(app))
+        catalog["profiles"] = [*catalog.get("profiles", []), *_custom_profile_entries()]
+        return _cookie_response(JSONResponse(catalog), request)
+
+    def _validate_list_tools(raw_tools) -> list[str]:
+        ids, _ = _catalog_index()
+        try:
+            pick = schema.validate_pick(raw_tools, ids)
+        except schema.ValidationError as exc:
+            raise HTTPException(400, str(exc))
+        if not pick:
+            raise HTTPException(400, "清单至少包含一个工具")
+        return pick
+
+    def _builtin_profile_names() -> set[str]:
+        data = _load_catalog(app)
+        return {p["name"] for p in data.get("profiles", [])
+                if isinstance(p, dict) and isinstance(p.get("name"), str)}
+
+    @app.get("/api/lists")
+    def api_lists(request: Request, _=Depends(_require_auth)):
+        return _cookie_response(JSONResponse({"lists": _load_custom_lists(config)}), request)
+
+    @app.post("/api/lists")
+    async def api_create_list(request: Request, _=Depends(_require_auth)):
+        body = await _json_body(request)
+        clean_name, clean_desc = _validate_list_meta(body.get("name"), body.get("desc", ""))
+        pick = _validate_list_tools(body.get("tools"))
+        with app.state.lists_lock:
+            items = _load_custom_lists(config, strict=True)
+            if clean_name in _builtin_profile_names():
+                raise HTTPException(409, "不能与内置预设同名：" + clean_name)
+            if any(it["name"] == clean_name for it in items):
+                raise HTTPException(409, "清单名称已存在：" + clean_name)
+            item = {"name": clean_name, "desc": clean_desc, "tools": pick,
+                    "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+            items.append(item)
+            items.sort(key=lambda x: x["name"])
+            _save_custom_lists(config, items)
+        return _cookie_response(JSONResponse({"list": item}, status_code=201), request)
+
+    @app.put("/api/lists/{name}")
+    async def api_update_list(name: str, request: Request, _=Depends(_require_auth)):
+        body = await _json_body(request)
+        with app.state.lists_lock:
+            items = _load_custom_lists(config, strict=True)
+            current = next((it for it in items if it["name"] == name), None)
+            if current is None:
+                raise HTTPException(404, "清单不存在：" + name)
+            next_name, next_desc = _validate_list_meta(
+                body.get("name", current["name"]),
+                body.get("desc", current["desc"]),
+            )
+            next_tools = _validate_list_tools(body["tools"]) if "tools" in body else list(current["tools"])
+            if next_name != current["name"]:
+                if next_name in _builtin_profile_names():
+                    raise HTTPException(409, "不能与内置预设同名：" + next_name)
+                if any(it["name"] == next_name for it in items):
+                    raise HTTPException(409, "清单名称已存在：" + next_name)
+            updated = {"name": next_name, "desc": next_desc, "tools": next_tools,
+                       "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+            items = [updated if it["name"] == name else it for it in items]
+            items.sort(key=lambda x: x["name"])
+            _save_custom_lists(config, items)
+        return _cookie_response(JSONResponse({"list": updated}), request)
+
+    @app.delete("/api/lists/{name}")
+    def api_delete_list(name: str, request: Request, _=Depends(_require_auth)):
+        with app.state.lists_lock:
+            items = _load_custom_lists(config, strict=True)
+            remaining = [it for it in items if it["name"] != name]
+            if len(remaining) == len(items):
+                raise HTTPException(404, "清单不存在：" + name)
+            _save_custom_lists(config, remaining)
+        return _cookie_response(JSONResponse({"ok": True}), request)
 
     def _selection(catalog: dict) -> dict:
         path = config.state_dir / "ui" / "selection.json"
@@ -711,7 +861,7 @@ def create_app(config: AppConfig) -> FastAPI:
                    "pick": list(getattr(job, "pick", []) or [])} if job else None
         payload = {
             "selection": selection, "params": params, "defaults": defaults,
-            "secrets": secrets_present, "profiles": catalog.get("profiles", []),
+            "secrets": secrets_present, "profiles": [*catalog.get("profiles", []), *_custom_profile_entries()],
             "running": running, "current": current, "sudo": _sudo_available(),
         }
         return _cookie_response(JSONResponse(payload), request)

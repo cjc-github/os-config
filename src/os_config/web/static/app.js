@@ -41,6 +41,11 @@ const S = {
   logLineTotal: 0,
   logLines: [],
   lastFocus: null,
+  listModalName: "",
+  listDeleteArmed: false,
+  listDeleteTimer: null,
+  listSaving: false,
+  listLastFocus: null,
 };
 
 const MAIN_TABS = ["tools", "runs"];
@@ -369,11 +374,29 @@ function renderPreset() {
   const none = make("option", "自定义选择");
   none.value = "";
   select.appendChild(none);
+  const builtinGroup = document.createElement("optgroup");
+  builtinGroup.label = "内置预设";
+  const customGroup = document.createElement("optgroup");
+  customGroup.label = "我的清单";
   S.profiles.forEach((profile) => {
     const option = make("option", profile.name + (profile.desc ? " — " + profile.desc : ""));
     option.value = profile.name;
-    select.appendChild(option);
+    if (profile.custom) customGroup.appendChild(option);
+    else builtinGroup.appendChild(option);
   });
+  select.appendChild(builtinGroup);
+  if (customGroup.childNodes.length) select.appendChild(customGroup);
+}
+
+function customProfiles(profiles) {
+  return (Array.isArray(profiles) ? profiles : []).filter((p) => p && p.custom);
+}
+
+function summarizeTokens(tokens, limit) {
+  const list = Array.isArray(tokens) ? tokens.filter(Boolean) : [];
+  const max = limit || 12;
+  if (list.length <= max) return list.join("、");
+  return list.slice(0, max).join("、") + " 等 " + list.length + " 项";
 }
 
 function installedIds() {
@@ -983,7 +1006,7 @@ function updateButtons() {
 
 function updateSelectionControls() {
   const busy = isBusy();
-  ["preset", "adhoc-input", "adhoc-add"].forEach((id) => {
+  ["preset", "adhoc-input", "adhoc-add", "manage-lists-btn"].forEach((id) => {
     const control = $(id);
     if (control) control.disabled = busy;
   });
@@ -1590,6 +1613,182 @@ function downloadLog() {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// ---------- 自定义清单管理 ----------
+
+function applyProfileSelection(profile) {
+  if (!profile || isBusy()) return;
+  const tools = Array.isArray(profile.tools) ? profile.tools : [];
+  const usable = tools.filter((t) => typeof t === "string" && (t.indexOf(":") !== -1 || S.catalogById.has(t)));
+  S.selection = new Set(usable);
+  if (usable.length !== tools.length) toast("清单中部分工具已不在当前 catalog，已跳过", "warn");
+  collapseUnselectedGroups();
+  renderTools();
+  selectionChanged(false);
+  $("preset").value = profile.name;
+}
+
+async function refreshProfiles(preferredPreset) {
+  const keep = preferredPreset !== undefined ? preferredPreset : $("preset").value;
+  const cat = await api("GET", "/api/catalog");
+  S.profiles = cat.profiles || [];
+  renderPreset();
+  if (keep && S.profiles.some((p) => p.name === keep)) $("preset").value = keep;
+}
+
+function selectListInModal(name) {
+  S.listModalName = name || "";
+  S.listDeleteArmed = false;
+  window.clearTimeout(S.listDeleteTimer);
+  const item = customProfiles(S.profiles).find((p) => p.name === S.listModalName);
+  $("list-name").value = item ? item.name : "";
+  $("list-desc").value = item ? (item.desc || "") : "";
+  renderListModal();
+}
+
+function renderListModal() {
+  const itemsBox = $("list-items");
+  clear(itemsBox);
+  const customs = customProfiles(S.profiles);
+  if (!customs.length) {
+    itemsBox.appendChild(make("p", "还没有自定义清单。勾选工具后，在右侧起个名字保存即可。", "list-empty"));
+  }
+  customs.forEach((item) => {
+    const btn = make("button", null, "list-item" + (item.name === S.listModalName ? " is-active" : ""));
+    btn.type = "button";
+    const title = make("div", null, "list-item-title");
+    title.appendChild(make("span", item.name));
+    title.appendChild(make("span", (item.tools || []).length + " 项", "list-item-meta"));
+    btn.appendChild(title);
+    if (item.desc) btn.appendChild(make("div", item.desc, "list-item-desc"));
+    btn.addEventListener("click", () => selectListInModal(item.name));
+    itemsBox.appendChild(btn);
+  });
+
+  const builtinBox = $("list-builtin-items");
+  clear(builtinBox);
+  S.profiles.filter((p) => !p.custom).forEach((p) => {
+    const row = make("div", null, "list-builtin-item");
+    const head = make("div", p.name + "（" + ((p.tools || []).length) + " 项）");
+    head.style.color = "var(--text)";
+    row.appendChild(head);
+    if (p.desc) row.appendChild(make("div", p.desc));
+    builtinBox.appendChild(row);
+  });
+
+  const current = customs.find((p) => p.name === S.listModalName) || null;
+  const picked = Array.from(S.selection);
+  $("list-current-summary").textContent = "已选 " + picked.length + " 项"
+    + (picked.length ? "：" + summarizeTokens(picked, 12) : "");
+  $("list-apply-btn").hidden = !current || isBusy();
+  $("list-save-btn").textContent = current ? "保存名称与说明" : "保存当前勾选为新清单";
+  $("list-overwrite-btn").hidden = !current || isBusy();
+  $("list-delete-btn").hidden = !current;
+  $("list-delete-btn").textContent = S.listDeleteArmed ? "再点一次确认删除" : "删除清单";
+  $("list-apply-btn").disabled = S.listSaving || isBusy();
+  $("list-save-btn").disabled = S.listSaving;
+  $("list-overwrite-btn").disabled = S.listSaving || isBusy();
+  $("list-delete-btn").disabled = S.listSaving;
+}
+
+function openListModal() {
+  S.listLastFocus = document.activeElement;
+  $("list-modal").hidden = false;
+  if ($("app")) $("app").inert = true;
+  const activePreset = $("preset").value;
+  const activeCustom = customProfiles(S.profiles).find((p) => p.name === activePreset);
+  selectListInModal(activeCustom ? activeCustom.name : "");
+  $("list-name").focus();
+  refreshProfiles(activePreset).then(() => {
+    if ($("list-modal").hidden) return;
+    if (S.listModalName && !customProfiles(S.profiles).some((p) => p.name === S.listModalName)) {
+      S.listModalName = "";
+    }
+    renderListModal();
+  }).catch(() => {});
+}
+
+function closeListModal() {
+  $("list-modal").hidden = true;
+  window.clearTimeout(S.listDeleteTimer);
+  S.listDeleteArmed = false;
+  if ($("app") && $("confirm-modal").hidden) $("app").inert = false;
+  if (S.listLastFocus && typeof S.listLastFocus.focus === "function") S.listLastFocus.focus();
+  S.listLastFocus = null;
+}
+
+function sameToolSet(a, b) {
+  const left = (Array.isArray(a) ? a : []).slice().sort();
+  const right = (Array.isArray(b) ? b : []).slice().sort();
+  return left.length === right.length && left.every((v, i) => v === right[i]);
+}
+
+async function saveListFromModal(overwriteTools) {
+  if (S.listSaving) return;
+  const current = customProfiles(S.profiles).find((p) => p.name === S.listModalName) || null;
+  const name = $("list-name").value.trim();
+  const desc = $("list-desc").value.trim();
+  if (!name) {
+    toast("请填写清单名称", "warn");
+    $("list-name").focus();
+    return;
+  }
+  const body = { name: name, desc: desc };
+  if (!current || overwriteTools) {
+    body.tools = Array.from(S.selection);
+    if (!body.tools.length) {
+      toast("当前未勾选任何工具，无法保存到清单", "warn");
+      return;
+    }
+  }
+  S.listSaving = true;
+  renderListModal();
+  try {
+    const res = current
+      ? await api("PUT", "/api/lists/" + encodeURIComponent(current.name), body)
+      : await api("POST", "/api/lists", body);
+    const saved = res.list;
+    const keepValue = (!current || overwriteTools || sameToolSet(saved.tools, Array.from(S.selection)))
+      ? saved.name
+      : ($("preset").value === current.name ? "" : $("preset").value);
+    await refreshProfiles(keepValue);
+    selectListInModal(saved.name);
+    toast(current ? "已保存清单「" + saved.name + "」" : "已新建清单「" + saved.name + "」", "ok");
+  } catch (err) {
+    // api() 已弹出具体错误提示
+  } finally {
+    S.listSaving = false;
+    if (!$("list-modal").hidden) renderListModal();
+  }
+}
+
+async function deleteSelectedListFromModal() {
+  const name = S.listModalName;
+  if (!name || S.listSaving) return;
+  if (!S.listDeleteArmed) {
+    S.listDeleteArmed = true;
+    renderListModal();
+    S.listDeleteTimer = window.setTimeout(() => {
+      S.listDeleteArmed = false;
+      if (!$("list-modal").hidden) renderListModal();
+    }, 4000);
+    return;
+  }
+  S.listSaving = true;
+  renderListModal();
+  try {
+    await api("DELETE", "/api/lists/" + encodeURIComponent(name));
+    S.listDeleteArmed = false;
+    await refreshProfiles($("preset").value === name ? "" : $("preset").value);
+    selectListInModal("");
+    toast("已删除清单「" + name + "」", "ok");
+  } catch (err) {
+    // api() 已弹出具体错误提示
+  } finally {
+    S.listSaving = false;
+    if (!$("list-modal").hidden) renderListModal();
+  }
+}
+
 // ---------- 引导 ----------
 
 async function bootstrap() {
@@ -1687,10 +1886,45 @@ function wireEvents() {
     if (!name) return;
     const profile = S.profiles.find((p) => p.name === name);
     if (!profile) return;
-    S.selection = new Set(profile.tools || []);
-    collapseUnselectedGroups();
-    renderTools();
-    selectionChanged(false);
+    applyProfileSelection(profile);
+  });
+  $("manage-lists-btn").addEventListener("click", openListModal);
+  $("list-modal-close").addEventListener("click", closeListModal);
+  $("list-new-btn").addEventListener("click", () => {
+    selectListInModal("");
+    $("list-name").focus();
+  });
+  $("list-apply-btn").addEventListener("click", () => {
+    if (isBusy()) return;
+    const profile = customProfiles(S.profiles).find((p) => p.name === S.listModalName);
+    if (!profile) return;
+    closeListModal();
+    applyProfileSelection(profile);
+  });
+  $("list-save-btn").addEventListener("click", () => saveListFromModal(false));
+  $("list-overwrite-btn").addEventListener("click", () => saveListFromModal(true));
+  $("list-delete-btn").addEventListener("click", deleteSelectedListFromModal);
+  $("list-modal").addEventListener("click", (ev) => {
+    if (ev.target === $("list-modal")) closeListModal();
+  });
+  $("list-modal").addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      closeListModal();
+      return;
+    }
+    if (ev.key !== "Tab") return;
+    const focusables = Array.from($("list-modal").querySelectorAll("button, input, summary"))
+      .filter((el) => !el.disabled && !el.hidden && el.getClientRects().length > 0);
+    if (!focusables.length) return;
+    const index = focusables.indexOf(document.activeElement);
+    if (ev.shiftKey && index <= 0) {
+      ev.preventDefault();
+      focusables[focusables.length - 1].focus();
+    } else if (!ev.shiftKey && index === focusables.length - 1) {
+      ev.preventDefault();
+      focusables[0].focus();
+    }
   });
   document.querySelectorAll(".filter-chip[data-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1838,6 +2072,8 @@ if (typeof module !== "undefined" && module.exports) {
     filterLogLines: filterLogLines,
     modifiedParamCount: modifiedParamCount,
     isLatestVersion: isLatestVersion,
+    customProfiles: customProfiles,
+    summarizeTokens: summarizeTokens,
     joinLogLines: joinLogLines,
     appendLogLine: appendLogLine,
     logFileName: logFileName,
