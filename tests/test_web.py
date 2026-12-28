@@ -52,6 +52,10 @@ def test_auth_catalog_state_and_static(sandbox):
     res = client.get("/?token=tok")
     assert res.status_code == 200
     assert "os_config_token=tok" in res.headers.get("set-cookie", "")
+    assert res.headers.get("cache-control") == "no-cache"
+    res = client.get("/static/app.js", headers=auth())
+    assert res.status_code == 200
+    assert res.headers.get("cache-control") == "no-cache"
 
 
 def test_plan_and_run_history(sandbox):

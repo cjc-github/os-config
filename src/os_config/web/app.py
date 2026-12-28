@@ -609,14 +609,18 @@ def create_app(config: AppConfig) -> FastAPI:
         path = config.static_dir / "index.html"
         if not path.is_file():
             raise HTTPException(404, "not found")
-        return _cookie_response(FileResponse(path, media_type="text/html; charset=utf-8"), request)
+        # 禁用启发式缓存，避免 HTML 与 JS/CSS 新旧版本混用导致事件绑定失败
+        resp = FileResponse(path, media_type="text/html; charset=utf-8",
+                            headers={"Cache-Control": "no-cache"})
+        return _cookie_response(resp, request)
 
     @app.get("/static/{rel:path}")
     def static_file(rel: str, request: Request, _=Depends(_require_auth)):
         candidate = schema.safe_static_path(config.static_dir, rel)
         if candidate is None or not candidate.is_file():
             raise HTTPException(404, "not found")
-        return _cookie_response(FileResponse(candidate), request)
+        resp = FileResponse(candidate, headers={"Cache-Control": "no-cache"})
+        return _cookie_response(resp, request)
 
     @app.get("/api/catalog")
     def api_catalog(request: Request, _=Depends(_require_auth)):
