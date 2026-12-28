@@ -19,7 +19,8 @@ backend/data/os-config.db (SQLite)
 要求 Python 3.10+；Web 前端开发与构建要求 Node.js 20.19+（或 22.12+）。
 
 ```bash
-python3 -m pip install -e ".[dev]"                  # 安装包与依赖（Click/Pydantic/SQLAlchemy/FastAPI）
+cd backend && python3 -m pip install -e ".[dev]"   # 在 backend/ 下安装包与依赖（pyproject.toml 位于 backend/）
+cd ..                                               # 回到仓库根目录执行兼容脚本
 ./scripts/bootstrap.sh                              # 校验 backend/os_config/deployments/*.json 并生成 SQLite
 ./scripts/setup.sh --list                            # 查看工具目录与部署清单
 ./scripts/setup.sh --dry-run                         # 默认 profile=default，只打印计划
@@ -38,9 +39,9 @@ os-config install --profile dev
 启动本机 Web UI（首次使用前端前需先在 `frontend/` 下执行 `npm ci`）：
 
 ```bash
-./start.sh                          # 开发模式：后端(8765) + Vite 开发服务器(5173，/api 代理到后端)
-./start.sh --mode prod              # 生产模式：先 npm run build，再由后端单端口托管 frontend/dist
-./start.sh --mode prod --no-build   # 生产模式跳过构建（要求 frontend/dist 已存在）
+./scripts/start.sh                          # 开发模式：后端(8765) + Vite 开发服务器(5173，/api 代理到后端)
+./scripts/start.sh --mode prod              # 生产模式：先 npm run build，再由后端单端口托管 frontend/dist
+./scripts/start.sh --mode prod --no-build   # 生产模式跳过构建（要求 frontend/dist 已存在）
 
 # 兼容入口（等价于生产单端口模式，不自动执行前端构建）
 ./scripts/ui.sh                       # 启动并自动打开浏览器（需已构建 frontend/dist）
@@ -55,9 +56,8 @@ os-config-ui --port 8765              # pip 安装后的 console script 入口
 参考前后端分离工程布局，顶层拆分为 `backend/`、`frontend/`、`scripts/`：
 
 ```text
-pyproject.toml
-start.sh / start.ps1     根目录一键启动入口（转发到 scripts/start.sh | scripts/start.ps1）
-backend/                 Python 后端（Web 服务 + 引擎/CLI + 全部 Python 测试）
+backend/                 Python 后端（Web 服务 + 引擎/CLI + 打包配置 + 全部 Python 测试）
+  pyproject.toml         Python 打包与依赖配置（在 backend/ 下执行 pip install -e . / pytest）
   app.py                 create_app 工厂、SPA/静态产物托管、token Cookie 下发、uvicorn 入口
   api/                   HTTP 路由层（catalog / lists / versions / system / runs，统一 /api + 鉴权）
   services/              业务编排层（运行任务 runner、SSE 事件总线、清单、版本、系统状态）
@@ -159,9 +159,8 @@ HTTP 接口：
 ## 开发与测试
 
 ```bash
-python3 -m pip install -e ".[dev]"
-python3 -m pytest -q                                      # 模型/数据层/引擎/动作/CLI/后端 API（backend/tests/）
-node --test frontend/tests/test_demos.cjs                 # Demo 数据测试
+(cd backend && python3 -m pip install -e ".[dev]" && python3 -m pytest -q)   # 模型/数据层/引擎/动作/CLI/后端 API
+node --test frontend/tests/test_demos.cjs                                    # Demo 数据测试
 python3 -m compileall -q backend scripts
 
 cd frontend

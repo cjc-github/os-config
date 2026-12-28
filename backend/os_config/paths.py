@@ -12,9 +12,12 @@ def _default_project_root() -> Path:
     if env:
         return Path(env).expanduser().resolve()
     here = Path(__file__).resolve()
-    # 源码树：<repo>/backend/os_config/paths.py
+    # 源码树：<repo>/backend/os_config/paths.py（pyproject.toml 在 backend/ 下，优先以 .git 定位仓库根）
     for parent in here.parents:
-        if (parent / "pyproject.toml").is_file():
+        if (parent / ".git").exists():
+            return parent
+    for parent in here.parents:
+        if (parent / "pyproject.toml").is_file() and (parent / "backend").is_dir():
             return parent
     return Path.cwd().resolve()
 

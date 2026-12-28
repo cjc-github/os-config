@@ -57,7 +57,7 @@ def create_app(config: AppConfig) -> FastAPI:
     def _index_response(request: Request) -> Response:
         path = config.static_dir / "index.html"
         if not path.is_file():
-            raise HTTPException(404, "前端产物未构建：请先执行 npm run build，或使用 ./start.sh 启动开发模式")
+            raise HTTPException(404, "前端产物未构建：请先执行 npm run build，或使用 ./scripts/start.sh 启动开发模式")
         # 禁用启发式缓存，避免 HTML 与 JS/CSS 新旧版本混用导致事件绑定失败
         resp = FileResponse(path, media_type="text/html; charset=utf-8",
                             headers={"Cache-Control": "no-cache"})
