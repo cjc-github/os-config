@@ -17,16 +17,16 @@ const S = {
   planSeq: 0,
   lastPlan: null,
   running: false,
-  checking: false,
   starting: false,
+  toolFilter: "all",
+  toolCollapsed: new Set(),
+  historyRuns: [],
+  viewingHistory: false,
+  logFilter: "",
   results: new Map(),
   resultPick: [],
   activeRunId: null,
   viewedRunId: null,
-  viewingHistory: false,
-  historyRuns: [],
-  toolFilter: "all",
-  toolCollapsed: new Set(),
   eventSource: null,
   retries: 0,
   installed: [],
@@ -264,11 +264,6 @@ function filterCatalogTools(tools, opts) {
   });
 }
 
-function modifiedParamCount(params, resetCount) {
-  return Object.keys(params || {}).length + (Number(resetCount) || 0);
-}
-
-
 const VERB_LABELS = { install: "安装", update: "更新", remove: "卸载", verify: "校验", status: "状态" };
 
 function verbLabel(verb) {
@@ -293,6 +288,17 @@ function historyRunSummary(run) {
     statsText: stats.join(" · "),
     pickText: picks.length > 4 ? head + " 等 " + picks.length + " 项" : head,
   };
+}
+
+function filterLogLines(lines, query) {
+  const q = String(query || "").trim().toLowerCase();
+  const list = Array.isArray(lines) ? lines : [];
+  if (!q) return list.slice();
+  return list.filter((line) => String(line).toLowerCase().indexOf(q) !== -1);
+}
+
+function modifiedParamCount(params, resetCount) {
+  return Object.keys(params || {}).length + (Number(resetCount) || 0);
 }
 
 function _historyEntry(run) {
@@ -335,8 +341,6 @@ function groupHistoryByDate(runs) {
     }),
   }));
 }
-
-
 
 function joinLogLines(lines) {
   return lines.join("\n");
@@ -703,7 +707,6 @@ function renderParams() {
     box.appendChild(empty);
     return;
   }
-
   groups.forEach((group) => {
     const section = make("details", null, "param-group");
     section.open = !S.collapsedGroups.has(group.id);
@@ -798,66 +801,74 @@ function applyClearSecrets(enabled) {
 
 // ---------- sudo ----------
 
-async function renderSudo() {
+async function renderSudo(verbose) {
   const badge = $("sudo-badge");
+  badge.textContent = "检测中…";
   try {
     const data = await api("POST", "/api/sudo/check", {});
-    // Windows 没有 sudo 预授权概念（需要提权时由引擎自行走 UAC），
-    // 徽标整体隐藏，避免常驻一条没有信息量的「未安装 sudo」。
-    // 接口异常（catch）时保持原行为，如实报告状态未知。
+    // Windows 没有 sudo 预授权概念（需要提权时由引擎自行走 UAC），徽标整体隐藏。
     if (data.platform === "nt") {
       badge.hidden = true;
       return;
     }
     badge.hidden = false;
     if (!data.sudo) {
-      badge.textContent = "未安装 sudo";
-      badge.className = "pill warn";
+      badge.textContent = "无 sudo 命令";
+      badge.className = "pill sudo-pill warn";
+      badge.title = "系统中未找到 sudo，点击可重新检测";
     } else if (data.available) {
       badge.textContent = "sudo 已授权";
-      badge.className = "pill ok";
+      badge.className = "pill sudo-pill ok";
+      badge.title = "sudo 授权有效，点击可重新检测";
+      if (verbose) toast("sudo 授权状态正常", "ok");
     } else {
-      badge.textContent = "sudo 未授权：请在终端执行 sudo -v";
-      badge.className = "pill warn";
+      badge.textContent = "sudo 未授权";
+      badge.className = "pill sudo-pill warn";
+      badge.title = "需要提权前请在终端执行 sudo -v，然后点击此徽标刷新";
+      if (verbose) toast("请在终端执行 sudo -v 授权后，再点击此徽标刷新", "warn");
     }
   } catch (err) {
-    badge.textContent = "sudo 状态未知";
-    badge.className = "pill warn";
+    badge.textContent = "sudo 未知";
+    badge.className = "pill sudo-pill warn";
+    if (verbose) toast("sudo 状态检测失败", "error");
   }
 }
 
 // ---------- 运行与事件 ----------
 
 function isBusy() {
-  return S.running || S.checking || S.starting;
+  return S.running || S.starting;
 }
 
 function updateRunButton() {
-  $("run-btn").disabled = isBusy() || S.selection.size === 0;
+  const verb = selectedVerb();
+  const btn = $("run-btn");
+  btn.disabled = isBusy() || S.selection.size === 0;
+  btn.textContent = verbLabel(verb) + "所选" + (S.selection.size ? " (" + S.selection.size + ")" : "");
+  btn.className = verb === "remove" ? "danger" : "primary";
 }
 
 function updateButtons() {
-  const busy = isBusy();
-  $("plan-btn").disabled = busy;
-  $("status-btn").disabled = busy;
+  $("plan-btn").disabled = isBusy();
   updateRunButton();
 }
 
 function updateSelectionControls() {
   const busy = isBusy();
-  ["preset", "select-all", "select-none", "adhoc-input", "adhoc-add"].forEach((id) => {
+  ["preset", "adhoc-input", "adhoc-add"].forEach((id) => {
     const control = $(id);
     if (control) control.disabled = busy;
   });
   $("tool-list").querySelectorAll("input[type=checkbox]").forEach((box) => {
     box.disabled = busy;
   });
+  updateToolToolbar();
 }
 
 function setRunning(running) {
   S.running = running;
-  $("run-state").textContent = running ? "运行中" : (S.checking ? "检查中…" : "空闲");
-  $("run-state").className = "pill " + (running || S.checking ? "busy" : "");
+  $("run-state").textContent = running ? "运行中" : "空闲";
+  $("run-state").className = "pill " + (running ? "busy" : "");
   updateButtons();
   updateSelectionControls();
   updateHistoryAvailability();
@@ -869,23 +880,29 @@ function setRunning(running) {
   }
 }
 
-function setChecking(checking) {
-  S.checking = checking;
-  if (!S.running) {
-    $("run-state").textContent = checking ? "检查中…" : "空闲";
-    $("run-state").className = "pill " + (checking ? "busy" : "");
-  }
-  updateButtons();
-  updateSelectionControls();
-  updateHistoryAvailability();
-  if (!checking) schedulePlan(0);
-}
-
 function clearLog() {
   clear($("log"));
   S.logGroups = new Map();
   S.logLineTotal = 0;
   S.logLines = [];
+  S.logFilter = "";
+  const input = $("log-filter");
+  if (input) input.value = "";
+}
+
+function applyLogFilter() {
+  const q = S.logFilter.trim().toLowerCase();
+  S.logGroups.forEach((group) => {
+    let visible = 0;
+    Array.from(group.body.querySelectorAll(".log-line")).forEach((line) => {
+      const hit = !q || (line.textContent || "").toLowerCase().indexOf(q) !== -1;
+      line.hidden = !hit;
+      if (hit) visible += 1;
+    });
+    group.section.hidden = q !== "" && visible === 0;
+    if (q) group.section.open = true;
+    group.count.textContent = q ? visible + "/" + group.lines : String(group.lines);
+  });
 }
 
 const MAX_LOG_LINES = 5000;
@@ -931,6 +948,7 @@ function appendLog(line, cls, toolId) {
     $("log").scrollTop = $("log").scrollHeight;
   }
   trimLog();
+  if (S.logFilter.trim()) applyLogFilter();
 }
 
 function trimLog() {
@@ -958,7 +976,7 @@ function trimLog() {
 }
 
 function collectLogLines() {
-  return S.logLines.slice();
+  return filterLogLines(S.logLines, S.logFilter);
 }
 
 function handleItem(event) {
@@ -1024,9 +1042,9 @@ function renderResults() {
   const scroller = $("results-scroll");
   const scrollTop = scroller ? scroller.scrollTop : 0;
   clear(body);
+  updateHistoryBanner();
   const ids = resultIds();
   renderSummary(ids);
-  updateHistoryBanner();
   if (!ids.length) {
     const row = document.createElement("tr");
     const cell = make("td", "尚未选择工具", "hint");
@@ -1044,8 +1062,12 @@ function renderResults() {
     row.appendChild(idCell);
     const install = entry.install || "not_run";
     const verify = entry.verify || "not_run";
-    row.appendChild(make("td", statusLabel(install), "status status-" + install));
-    row.appendChild(make("td", statusLabel(verify, "verify"), "status status-" + verify));
+    const installCell = make("td", null, "status-cell");
+    installCell.appendChild(make("span", statusLabel(install), "status status-" + install));
+    const verifyCell = make("td", null, "status-cell");
+    verifyCell.appendChild(make("span", statusLabel(verify, "verify"), "status status-" + verify));
+    row.appendChild(installCell);
+    row.appendChild(verifyCell);
     if (install === "failed" || verify === "failed") {
       row.className = "failed-row";
       const jumpButton = make("button", "日志", "tiny ghost log-jump");
@@ -1065,6 +1087,12 @@ function renderResults() {
 
 function highlightLog(id) {
   const needle = "[" + id + "]";
+  // 跳转到指定工具日志前先清除过滤条件，避免目标行或分组处于隐藏状态导致定位失效。
+  if (S.logFilter) {
+    S.logFilter = "";
+    $("log-filter").value = "";
+    applyLogFilter();
+  }
   const group = S.logGroups.get(id);
   const lines = Array.from($("log").querySelectorAll(".log-line"));
   lines.forEach((line) => line.classList.remove("highlight"));
@@ -1157,48 +1185,6 @@ function connectEvents(runId) {
     const delay = Math.min(30000, 1000 * Math.pow(2, S.retries));
     window.setTimeout(() => connectEvents(S.activeRunId), delay);
   };
-}
-
-async function checkStatus() {
-  if (S.running) {
-    toast("正在执行任务，无法检查状态", "warn");
-    return;
-  }
-  if (S.checking) return;
-  const pick = Array.from(S.selection);
-  if (!pick.length) {
-    toast("请先选择工具", "warn");
-    return;
-  }
-  setChecking(true);
-  try {
-    const data = await api("GET", "/api/status?pick=" + encodeURIComponent(pick.join(",")));
-    S.resultPick = pick.slice();
-    S.results = new Map();
-    S.rollingBack = false;
-    S.viewedRunId = null;
-    S.viewingHistory = false;
-    clearRollbackBanner();
-    (data.items || []).forEach((item) => {
-      if (!item.id) return;
-      const entry = S.results.get(item.id) || { install: null, verify: null };
-      if (item.phase === "verify") entry.verify = item.status || null;
-      else entry.install = item.status || null;
-      S.results.set(item.id, entry);
-    });
-    renderResults();
-    setMainTab("runs");
-    setTab("results");
-    clearLog();
-    (data.logs || []).forEach((line) => appendLog(line, "", logIdFromLine(line)));
-    if (data.exit !== undefined) {
-      toast("状态检查结束（rc=" + data.exit + "）", data.exit === 0 ? "ok" : "warn");
-    }
-  } catch (err) {
-    /* toast 已由 api() 处理 */
-  } finally {
-    setChecking(false);
-  }
 }
 
 async function startRun(verb, pickOverride) {
@@ -1499,6 +1485,12 @@ async function bootstrap() {
       $("verb").value = selection.verb;
     }
     renderPreset();
+    const selSorted = Array.from(S.selection).sort();
+    const matchedProfile = S.profiles.find((p) => {
+      const pt = (p.tools || []).slice().sort();
+      return pt.length === selSorted.length && pt.every((v, i) => v === selSorted[i]);
+    });
+    if (matchedProfile) $("preset").value = matchedProfile.name;
     renderTools();
     renderParams();
     renderResults();
@@ -1603,18 +1595,22 @@ function wireEvents() {
     }
   });
   $("keep-going").addEventListener("change", () => {
-    const hint = document.querySelector(".options .hint");
-    if (hint) {
-      hint.textContent = $("keep-going").checked
-        ? "开启时：某项失败后继续执行其余项。"
-        : "关闭时：遇到失败立即回滚并停止。";
-    }
+    $("keep-going-hint").textContent = $("keep-going").checked
+      ? "开启时：某项失败后继续执行其余项；关闭后遇错立即停止并回滚。"
+      : "关闭时：遇到失败立即停止并回滚本次已修改的文件。";
   });
   $("clear-secrets").addEventListener("change", () => {
     applyClearSecrets($("clear-secrets").checked);
   });
   $("plan-btn").addEventListener("click", () => runPlan());
-  $("status-btn").addEventListener("click", () => checkStatus());
+  $("sudo-badge").addEventListener("click", () => {
+    if (S.running) return;
+    renderSudo(true);
+  });
+  $("log-filter").addEventListener("input", (ev) => {
+    S.logFilter = ev.target.value || "";
+    applyLogFilter();
+  });
   $("run-btn").addEventListener("click", () => {
     const verb = selectedVerb();
     if (verb === "remove") {
@@ -1623,7 +1619,10 @@ function wireEvents() {
     }
     startRun(verb);
   });
-  $("verb").addEventListener("change", () => runPlan());
+  $("verb").addEventListener("change", () => {
+    updateRunButton();
+    runPlan();
+  });
   $("confirm-cancel").addEventListener("click", closeModal);
   $("confirm-modal").addEventListener("click", (ev) => {
     if (ev.target === $("confirm-modal")) closeModal();
@@ -1705,9 +1704,10 @@ if (typeof module !== "undefined" && module.exports) {
     groupLabel: groupLabel,
     groupSelectionState: groupSelectionState,
     filterCatalogTools: filterCatalogTools,
-    modifiedParamCount: modifiedParamCount,
     verbLabel: verbLabel,
     historyRunSummary: historyRunSummary,
+    filterLogLines: filterLogLines,
+    modifiedParamCount: modifiedParamCount,
     joinLogLines: joinLogLines,
     appendLogLine: appendLogLine,
     logFileName: logFileName,

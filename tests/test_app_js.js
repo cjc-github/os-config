@@ -87,22 +87,6 @@ test("groupHistoryByDate falls back to run_id date and puts unknown dates last",
   assert.equal(groups[0].items[0].time, "10:11:12");
 });
 
-
-test("historyRunSummary formats status badge, stats and truncated pick list", () => {
-  const ok = app.historyRunSummary({ rc: 0, verb: "install", ok: 3, skipped: 1, failed: 0, pick: ["a", "b", "c", "d", "e"] });
-  assert.equal(ok.state, "ok");
-  assert.equal(ok.badge, "成功");
-  assert.equal(ok.verbText, "安装");
-  assert.equal(ok.statsText, "成功 3 · 跳过 1");
-  assert.equal(ok.pickText, "a、b、c、d 等 5 项");
-  const bad = app.historyRunSummary({ rc: 2, verb: "remove", ok: 0, skipped: 0, failed: 2, pick: ["x"] });
-  assert.equal(bad.state, "fail");
-  assert.equal(bad.badge, "失败 rc=2");
-  assert.equal(bad.verbText, "卸载");
-  assert.equal(bad.statsText, "失败 2");
-});
-
-
 test("groupLabel translates known groups and falls back to raw key", () => {
   assert.equal(app.groupLabel("core"), "基础组件");
   assert.equal(app.groupLabel("ai"), "AI 编程助手");
@@ -133,6 +117,26 @@ test("filterCatalogTools filters by mode and searches Chinese group labels", () 
   assert.deepEqual(app.filterCatalogTools(tools, { ...opts, query: "GIT-CLI" }).map((t) => t.id), ["git-cli"]);
 });
 
+test("historyRunSummary formats status badge, stats and truncated pick list", () => {
+  const ok = app.historyRunSummary({ rc: 0, verb: "install", ok: 3, skipped: 1, failed: 0, pick: ["a", "b", "c", "d", "e"] });
+  assert.equal(ok.state, "ok");
+  assert.equal(ok.badge, "成功");
+  assert.equal(ok.verbText, "安装");
+  assert.equal(ok.statsText, "成功 3 · 跳过 1");
+  assert.equal(ok.pickText, "a、b、c、d 等 5 项");
+  const bad = app.historyRunSummary({ rc: 2, verb: "remove", ok: 0, skipped: 0, failed: 2, pick: ["x"] });
+  assert.equal(bad.state, "fail");
+  assert.equal(bad.badge, "失败 rc=2");
+  assert.equal(bad.verbText, "卸载");
+  assert.equal(bad.statsText, "失败 2");
+});
+
+test("filterLogLines matches case-insensitively and returns copy when empty", () => {
+  const lines = ["[INFO] [git] Cloning", "[ERROR] [curl] Timeout", "plain line"];
+  assert.deepEqual(app.filterLogLines(lines, "ERROR"), ["[ERROR] [curl] Timeout"]);
+  assert.deepEqual(app.filterLogLines(lines, "  "), lines);
+  assert.notEqual(app.filterLogLines(lines, ""), lines);
+});
 
 test("modifiedParamCount adds changed keys and reset markers", () => {
   assert.equal(app.modifiedParamCount({ A: "1", B: "2" }, 3), 5);

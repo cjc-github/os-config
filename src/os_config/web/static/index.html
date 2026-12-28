@@ -9,28 +9,34 @@
 <body>
 <div id="app">
   <header class="topbar">
-    <div class="brand">
-      <strong>os-config</strong>
-      <span class="muted">本机开发环境配置</span>
+    <div class="topbar-main">
+      <div class="brand-area">
+        <div class="brand">
+          <strong>os-config</strong>
+          <span class="muted">本机开发环境配置</span>
+        </div>
+        <div class="status">
+          <span id="run-state" class="pill">空闲</span>
+          <button id="sudo-badge" type="button" class="pill sudo-pill" title="点击重新检测 sudo 授权状态">检查中…</button>
+        </div>
+      </div>
+      <div class="run-controls">
+        <label class="verb-label" for="verb">操作</label>
+        <select id="verb" aria-label="执行动词" title="选择要执行的动词">
+          <option value="install">安装</option>
+          <option value="update">更新</option>
+          <option value="remove">卸载</option>
+          <option value="verify">校验</option>
+          <option value="status">状态</option>
+        </select>
+        <button id="run-btn" type="button" class="primary">开始执行</button>
+      </div>
     </div>
     <div class="planbar">
       <span class="planbar-label">执行计划</span>
       <div id="plan-summary" class="plan-strip" aria-live="polite"></div>
       <div id="dep-banner" class="plan-note" hidden></div>
-      <button id="plan-btn" type="button" class="ghost">预览计划</button>
-      <select id="verb" aria-label="执行动词" title="选择要执行的动词">
-        <option value="install">安装</option>
-        <option value="update">更新</option>
-        <option value="remove">卸载</option>
-        <option value="verify">校验</option>
-        <option value="status">状态</option>
-      </select>
-      <button id="run-btn" type="button" class="primary">开始执行</button>
-    </div>
-    <div class="status">
-      <span id="run-state" class="pill">空闲</span>
-      <span id="sudo-badge" class="pill" title="sudo 预授权状态">检查中…</span>
-      <button id="status-btn" type="button" class="ghost">检查状态</button>
+      <button id="plan-btn" type="button" class="ghost tiny" title="重新生成执行计划">刷新计划</button>
     </div>
   </header>
 
@@ -159,6 +165,7 @@
         <div class="panel-head">
           <span class="hint">引擎输出会实时写入这里，运行结束后仍可复制或下载。</span>
           <div class="head-actions">
+            <input id="log-filter" type="search" class="log-filter" placeholder="过滤日志关键字" aria-label="过滤日志关键字">
             <label class="check-line compact">
               <input id="autoscroll" type="checkbox" checked>
               <span>自动滚动</span>
