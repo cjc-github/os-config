@@ -21,18 +21,18 @@ dev = ["pytest>=8", "httpx>=0.27"]
 
 [project.scripts]
 os-config = "os_config.cli:main"
-os-config-ui = "os_config.web.app:main"
+os-config-ui = "backend.app:main"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["src", "."]
+include = ["os_config*", "backend*"]
 
 [tool.setuptools.package-data]
 os_config = [
   "deployments/*.json",
   "config/*",
-  "web/static/*",
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
+testpaths = ["tests", "backend/tests"]
+pythonpath = ["src", "."]

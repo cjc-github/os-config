@@ -1,6 +1,6 @@
 # os-config
 
-声明式的开发环境初始化与部署工具：用 **JSON 部署清单** 声明工具与配方，用 **Python 单体应用** 提供 CLI 与本机 Web UI。
+声明式的开发环境初始化与部署工具：用 **JSON 部署清单** 声明工具与配方，采用前后端分离架构（`backend/` FastAPI + `frontend/` Vue 3），共用同一套 Python 引擎与 CLI。
 
 ```text
 src/os_config/deployments/*.json
@@ -11,15 +11,15 @@ var/db/os-config.db (SQLite)
         ├── CLI：os-config / src/bin/setup.sh（Click）
         ├── 引擎：install / update / remove / verify / status / export / doctor
         ├── 动作：git / proxy / ssh / mirrors / syslog / nosuspend / nodejs
-        └── Web UI：FastAPI + 原生前端
+        └── Web：backend/（FastAPI + SSE） ◄── HTTP / SSE ── frontend/（Vue 3 + Vite + Pinia）
 ```
 
 ## 快速开始
 
-要求 Python 3.10+。
+要求 Python 3.10+；Web 前端开发与构建要求 Node.js 20.19+（或 22.12+）。
 
 ```bash
-python3 -m pip install -e .                         # 安装包与依赖（Click/Pydantic/SQLAlchemy/FastAPI）
+python3 -m pip install -e ".[dev]"                  # 安装包与依赖（Click/Pydantic/SQLAlchemy/FastAPI）
 ./src/bin/bootstrap.sh                              # 校验 src/os_config/deployments/*.json 并生成 SQLite
 ./src/bin/setup.sh --list                            # 查看工具目录与部署清单
 ./src/bin/setup.sh --dry-run                         # 默认 profile=default，只打印计划
@@ -31,56 +31,68 @@ python3 -m pip install -e .                         # 安装包与依赖（Click
 ```bash
 os-config --list
 os-config install --profile dev
-os-config-ui --port 8765
 ```
 
 `src/bin/setup.sh` / `setup.ps1` / `bootstrap.sh` / `ui.sh` 是兼容入口，内部都转发到 Python 包 `os_config`；Windows 与 Linux 共用同一份 Python 引擎和平台适配器。
 
-打开本机 Web UI：
+启动本机 Web UI（首次使用前端前需先在 `frontend/` 下执行 `npm ci`）：
 
 ```bash
-./src/bin/ui.sh                       # 启动并自动打开浏览器
+./start.sh                          # 开发模式：后端(8765) + Vite 开发服务器(5173，/api 代理到后端)
+./start.sh --mode prod              # 生产模式：先 npm run build，再由后端单端口托管 frontend/dist
+./start.sh --mode prod --no-build   # 生产模式跳过构建（要求 frontend/dist 已存在）
+
+# 兼容入口（等价于生产单端口模式，不自动执行前端构建）
+./src/bin/ui.sh                       # 启动并自动打开浏览器（需已构建 frontend/dist）
 ./src/bin/ui.sh --no-open --port 8765 # 只打印地址
+os-config-ui --port 8765              # pip 安装后的 console script 入口
 ```
+
+所有启动方式都会打印带一次性 `?token=...` 的访问地址，首次打开后通过 HttpOnly Cookie 鉴权（与端口无关，因此 Vite 跨端口代理 `/api` 与 SSE 无需额外处理）。
 
 ## 项目架构
 
+参考前后端分离工程布局，顶层拆分为 `backend/`、`frontend/`、`scripts/`：
+
 ```text
 pyproject.toml
+start.sh / start.ps1     根目录一键启动入口（转发到 scripts/start.sh | scripts/start.ps1）
+backend/                 Web 后端层（Python / FastAPI，复用 src/os_config 引擎）
+  app.py                 create_app 工厂、SPA/静态产物托管、token Cookie 下发、uvicorn 入口
+  api/                   HTTP 路由层（catalog / lists / versions / system / runs，统一 /api + 鉴权）
+  services/              业务编排层（运行任务 runner、SSE 事件总线、清单、版本、系统状态）
+  config/                Web 配置（settings / security 鉴权 / schema 参数校验）
+  tests/                 后端 API 与 Web 层 pytest 用例
+frontend/                Web 前端工程（Vue 3 + TypeScript + Vite + Pinia）
+  src/
+    api/                 fetch 封装（同源 Cookie、X-UI-Token、URL token 清理）
+    stores/              Pinia 状态（catalog / run / ui / toast）
+    components/          组件（TopBar / ToolListPanel / ParamsPanel / RunPanel / 弹窗等）
+    utils/               日志缓冲（LogBuffer）与格式化纯函数
+    styles/              全局样式
+    types.ts             与后端 API 对齐的 TS 类型
+  vite.config.ts         Vite 配置（/api 开发代理由 VITE_DEV_PROXY_TARGET 指定）
+scripts/
+  start.py               跨平台启动器（--mode dev|prod，管理子进程组与清理）
+  start.sh / start.ps1   Linux/macOS 与 Windows 启动包装脚本
 src/
   os_config/
-    cli.py             Click 命令行入口（七动词 + bootstrap）
-    models.py          Pydantic 数据契约（ToolSpec / DeploymentSpec）
-    paths.py           包资源与 var/ 运行目录
-    env.py             env 文件读取、合并、变量展开
-    db/
-      models.py        SQLAlchemy 2.0 ORM 表结构
-      repository.py    JSON 校验 → SQLite 原子构建与查询
-      build.py         db build 命令行
-    engine/
-      runtime.py       配置、平台、日志、状态、回滚、代理辅助的统一上下文
-      orchestrator.py  七动词编排器、dry-run、--fix、--keep-going、回滚
-      backends.py      apt / npm / snap / winget / builtin 适配器
-      graph.py         依赖闭包/拓扑/循环检测
-      state.py         manifest.conf、state/actions/、并发锁
-      rollback.py      文件备份/恢复/临时文件清理
-      events.py        JSONL 事件流
-      logging.py       终端 + 文件日志（脱敏）
-      export.py        export 动词
-      doctor.py        doctor 环境体检
-    actions/           git/proxy/ssh/mirrors/syslog/nosuspend/nodejs
-    platforms/         linux.py / windows.py 平台差异
-    web/
-      app.py           FastAPI API + SSE + RunJob 编排
-      schema.py        参数白名单、pick/path 校验
-      static/          index.html / app.js / style.css
-    deployments/       唯一数据源：catalog.json + 部署清单 JSON
-    config/            versions.env / user.env.example（本地 user.env/ui.env 被 gitignore）
-  demos/               独立网页 Demo
-tests/                 pytest + Node 测试
-docs/                  设计与功能文档
-src/bin/               兼容启动脚本
-var/                   运行态（SQLite、日志、state，gitignore）
+    cli.py               Click 命令行入口（七动词 + bootstrap）
+    models.py            Pydantic 数据契约（ToolSpec / DeploymentSpec）
+    paths.py             包资源与 var/ 运行目录
+    env.py               env 文件读取、合并、变量展开
+    db/                  SQLAlchemy 2.0 ORM、JSON 校验 → SQLite 原子构建与查询
+    engine/              七动词编排、backends、graph、state、rollback、events、logging、export、doctor
+    actions/             git/proxy/ssh/mirrors/syslog/nosuspend/nodejs
+    platforms/           linux.py / windows.py 平台差异
+    web/                 兼容薄层（转发到 backend.app 与 backend.config.schema）
+    deployments/         唯一数据源：catalog.json + 部署清单 JSON
+    config/              versions.env / user.env.example（本地 user.env/ui.env/custom-lists.json 被 gitignore）
+  demos/                 独立网页 Demo
+tests/                   引擎 / 数据层 / CLI / Demo 测试
+docs/                    设计与功能文档
+src/bin/                 兼容启动脚本
+var/                     运行态（SQLite、日志、state，gitignore）
 ```
 
 ## 数据层
@@ -127,7 +139,7 @@ Pydantic 在构建时严格校验 schema、id、字段类型、backend/track/act
 
 ## Web UI
 
-`src/bin/ui.sh` 启动 FastAPI 服务，仅监听 `127.0.0.1`，使用一次性 token（`/?token=...`）与 HttpOnly cookie 鉴权。
+`backend/` 提供 FastAPI 服务，仅监听 `127.0.0.1`，使用一次性 token（`/?token=...`）与 HttpOnly cookie 鉴权；开发模式下 Vite 将 `/api` 请求代理到后端端口。
 
 界面要点：
 
@@ -143,15 +155,24 @@ HTTP 接口：
 - `POST /api/plan`、`/api/run`、`/api/sudo/check`、`POST /api/versions/latest`
 - `GET /api/lists`、`POST /api/lists`、`PUT /api/lists/{name}`、`DELETE /api/lists/{name}`（自定义清单存于 `custom-lists.json`）
 - `GET /api/events`（SSE 实时日志/事件）、`/api/history`
-- 静态页面与原生前端无构建步骤；运行记录在 `var/state/ui/runs/<run_id>/`。
+- 前端构建产物输出到 `frontend/dist/`（被 gitignore），生产模式由后端托管；运行记录在 `var/state/ui/runs/<run_id>/`。
 
 ## 开发与测试
 
 ```bash
 python3 -m pip install -e ".[dev]"
-python3 -m pytest -q                                      # 模型/数据层/引擎/动作/CLI/Web
-node --test tests/test_app_js.js tests/test_demos.js      # 前端与 Demo 数据
-python3 -m compileall -q src/os_config
+python3 -m pytest -q                                      # 模型/数据层/引擎/动作/CLI/后端 API（tests/ + backend/tests/）
+node --test tests/test_demos.js                           # Demo 数据测试
+python3 -m compileall -q src/os_config backend scripts
+
+cd frontend
+npm ci
+npm run dev                                               # 单独启动 Vite（默认代理 http://127.0.0.1:8765）
+npm run typecheck                                         # vue-tsc 类型检查
+npm test                                                  # Vitest 组件与工具函数单测
+npm run build                                             # vue-tsc + vite build 产出 dist/
 ```
 
-CI（`.github/workflows/ci.yml`）：Ubuntu 跑完整 pytest + Node 测试 + 静态检查；Windows 跑数据层/CLI 基础用例与 PowerShell 兼容入口。
+`npm run dev` 默认把 `/api` 代理到 `http://127.0.0.1:8765`，可通过环境变量 `VITE_DEV_PROXY_TARGET` 修改目标后端地址。
+
+CI（`.github/workflows/ci.yml`）：Ubuntu 跑完整 pytest + 前端 `npm ci` / typecheck / Vitest / build + Node Demo 测试与静态检查；Windows 跑数据层/CLI 基础用例与 PowerShell 兼容入口。

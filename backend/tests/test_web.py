@@ -6,8 +6,16 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from os_config.web import schema
-from os_config.web.app import AppConfig, create_app
+from backend.app import AppConfig, create_app
+from backend.config import schema
+
+
+def _make_dist(sandbox):
+    dist = sandbox["root"] / "dist"
+    dist.mkdir(parents=True, exist_ok=True)
+    (dist / "index.html").write_text("<html><head><title>os-config</title></head><body>app</body></html>", encoding="utf-8")
+    (dist / "app.js").write_text("console.log('ok');", encoding="utf-8")
+    return dist
 
 
 def setup_app(sandbox):
@@ -16,7 +24,7 @@ def setup_app(sandbox):
     pkg = Path(__file__).resolve().parent.parent / "src" / "os_config"
     cfg = AppConfig(
         root=sandbox["root"],
-        static_dir=pkg / "web" / "static",
+        static_dir=_make_dist(sandbox),
         state_dir=sandbox["state"],
         config_dir=sandbox["config"],
         deployments_dir=sandbox["deployments"],
@@ -71,7 +79,7 @@ def test_version_fields_allow_latest():
 
 
 def test_latest_versions_endpoint(sandbox, monkeypatch):
-    from os_config.web import app as web_app
+    from backend.services import versions as web_versions
 
     calls = []
 
@@ -81,7 +89,7 @@ def test_latest_versions_endpoint(sandbox, monkeypatch):
             raise RuntimeError("模拟网络超时")
         return "9.9.9"
 
-    monkeypatch.setattr(web_app, "_fetch_npm_latest", fake_fetch)
+    monkeypatch.setattr(web_versions, "fetch_npm_latest", fake_fetch)
     client = setup_app(sandbox)
     body = {"params": {"CLAUDE_CODE_PKG": "@scope/broken-pkg", "NPM_REGISTRY": "https://registry.npmmirror.com"}, "force": True}
     assert client.post("/api/versions/latest", json=body).status_code == 401
@@ -235,3 +243,20 @@ def test_custom_lists_corrupt_file_tolerance(sandbox):
     res = client.post("/api/lists", json={"name": "新", "tools": ["git"]}, headers=auth())
     assert res.status_code == 500
     assert path.read_text(encoding="utf-8") == "{broken json"
+
+
+
+def test_compat_shims_and_token_cookie_via_api(sandbox):
+    from os_config.web import app as compat_app, schema as compat_schema
+    assert compat_app.create_app is create_app
+    assert compat_schema.validate_pick is schema.validate_pick
+    client = setup_app(sandbox)
+    # 模拟经 Vite 代理请求 /api/state?token=...：由后端下发 Cookie，后续无 token 请求可正常鉴权
+    res = client.get("/api/state?token=tok")
+    assert res.status_code == 200
+    assert "os_config_token=tok" in res.headers.get("set-cookie", "")
+    assert client.get("/api/catalog").status_code == 200
+    # 未知静态文件与 SPA fallback
+    assert client.get("/assets/missing.js", headers=auth()).status_code == 404
+    assert client.get("/any/route", headers=auth()).status_code == 200
+    assert client.get("/api/not-exist", headers=auth()).status_code == 404

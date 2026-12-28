@@ -929,3 +929,5 @@ input.log-filter { width: 210px; flex: none; padding: 5px 9px; font-size: 12px; 
   input.log-filter { width: 140px; }
   .history-meta { display: none; }
 }
+
+[hidden] { display: none !important; }
