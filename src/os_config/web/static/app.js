@@ -23,6 +23,8 @@ const S = {
   resultPick: [],
   activeRunId: null,
   viewedRunId: null,
+  viewingHistory: false,
+  historyRuns: [],
   eventSource: null,
   retries: 0,
   installed: [],
@@ -220,6 +222,75 @@ function selectionResultIds(selection, toolIds) {
 function canLoadHistory(running) {
   return !running;
 }
+
+const VERB_LABELS = { install: "安装", update: "更新", remove: "卸载", verify: "校验", status: "状态" };
+
+function verbLabel(verb) {
+  return VERB_LABELS[verb] || verb || "安装";
+}
+
+function historyRunSummary(run) {
+  const r = run || {};
+  const rc = r.rc === null || r.rc === undefined ? null : Number(r.rc);
+  const state = rc === null ? "warn" : (rc === 0 ? "ok" : "fail");
+  const badge = rc === null ? "未结束" : (rc === 0 ? "成功" : "失败 rc=" + rc);
+  const stats = [];
+  if (Number(r.ok) > 0) stats.push("成功 " + Number(r.ok));
+  if (Number(r.skipped) > 0) stats.push("跳过 " + Number(r.skipped));
+  if (Number(r.failed) > 0) stats.push("失败 " + Number(r.failed));
+  const picks = Array.isArray(r.pick) ? r.pick.filter(Boolean) : [];
+  const head = picks.slice(0, 4).join("、");
+  return {
+    state: state,
+    badge: badge,
+    verbText: verbLabel(r.verb),
+    statsText: stats.join(" · "),
+    pickText: picks.length > 4 ? head + " 等 " + picks.length + " 项" : head,
+  };
+}
+
+function _historyEntry(run) {
+  const item = run || {};
+  const raw = String(item.started || "");
+  const pad = (n) => String(n).padStart(2, "0");
+  const parsed = raw ? new Date(raw) : null;
+  if (parsed && !isNaN(parsed.getTime())) {
+    return {
+      run: item,
+      date: parsed.getFullYear() + "-" + pad(parsed.getMonth() + 1) + "-" + pad(parsed.getDate()),
+      time: pad(parsed.getHours()) + ":" + pad(parsed.getMinutes()) + ":" + pad(parsed.getSeconds()),
+      ts: parsed.getTime(),
+    };
+  }
+  const m = String(item.run_id || "").match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/);
+  if (m) {
+    return { run: item, date: m[1] + "-" + m[2] + "-" + m[3], time: m[4] + ":" + m[5] + ":" + m[6], ts: NaN };
+  }
+  return { run: item, date: "未知日期", time: "—", ts: NaN };
+}
+
+// 按本地日期分组（日期新的在前，未知日期垫底），组内按开始时间倒序。
+function groupHistoryByDate(runs) {
+  const groups = new Map();
+  (Array.isArray(runs) ? runs : []).forEach((run) => {
+    const entry = _historyEntry(run);
+    if (!groups.has(entry.date)) groups.set(entry.date, []);
+    groups.get(entry.date).push(entry);
+  });
+  const keys = Array.from(groups.keys()).sort((a, b) => {
+    if (a === "未知日期" || b === "未知日期") return a === b ? 0 : (a === "未知日期" ? 1 : -1);
+    return b.localeCompare(a);
+  });
+  return keys.map((date) => ({
+    date: date,
+    items: groups.get(date).sort((x, y) => {
+      if (!isNaN(x.ts) && !isNaN(y.ts) && x.ts !== y.ts) return y.ts - x.ts;
+      return String(y.run.started || y.run.run_id || "").localeCompare(String(x.run.started || x.run.run_id || ""));
+    }),
+  }));
+}
+
+
 
 function joinLogLines(lines) {
   return lines.join("\n");
@@ -790,6 +861,7 @@ function renderResults() {
   clear(body);
   const ids = resultIds();
   renderSummary(ids);
+  updateHistoryBanner();
   if (!ids.length) {
     const row = document.createElement("tr");
     const cell = make("td", "尚未选择工具", "hint");
@@ -940,6 +1012,7 @@ async function checkStatus() {
     S.results = new Map();
     S.rollingBack = false;
     S.viewedRunId = null;
+    S.viewingHistory = false;
     clearRollbackBanner();
     (data.items || []).forEach((item) => {
       if (!item.id) return;
@@ -991,7 +1064,9 @@ async function startRun(verb, pickOverride) {
     S.results = new Map();
     S.resultPick = pick.slice();
     S.rollingBack = false;
+    S.viewingHistory = false;
     renderResults();
+    if (S.historyRuns.length) renderHistoryList();
     $("current-item").hidden = true;
     S.activeRunId = data.run_id;
     S.viewedRunId = data.run_id;
@@ -1131,34 +1206,87 @@ function updateHistoryAvailability() {
   const enabled = canLoadHistory(isBusy());
   $("history").querySelectorAll(".history-row").forEach((button) => {
     button.disabled = !enabled;
-    button.title = enabled ? "" : "执行中无法回看历史";
+    button.title = enabled ? (button.dataset.runId || "") : "执行中无法回看历史";
   });
 }
 
 async function refreshHistory() {
   try {
     const runs = await api("GET", "/api/history");
-    const box = $("history");
-    clear(box);
-    if (!Array.isArray(runs) || !runs.length) {
-      box.appendChild(make("p", "暂无历史记录", "hint"));
-      return;
-    }
-    runs.forEach((run) => {
-      const button = make("button", null, "history-row");
+    S.historyRuns = Array.isArray(runs) ? runs : [];
+    renderHistoryList();
+  } catch (err) {
+    /* toast 已由 api() 处理 */
+  }
+}
+
+function renderHistoryList() {
+  const box = $("history");
+  if (!box) return;
+  clear(box);
+  if (!S.historyRuns.length) {
+    box.appendChild(make("p", "暂无历史记录", "hint"));
+    return;
+  }
+  groupHistoryByDate(S.historyRuns).forEach((group) => {
+    const section = make("div", null, "history-group");
+    const header = make("div", group.date, "history-date");
+    header.appendChild(make("span", group.items.length + " 次", "history-count"));
+    section.appendChild(header);
+    group.items.forEach((entry) => {
+      const run = entry.run;
+      const info = historyRunSummary(run);
+      const viewing = S.viewingHistory && S.viewedRunId === run.run_id;
+      const button = make("button", null, "history-row" + (viewing ? " is-viewing" : ""));
       button.type = "button";
-      button.appendChild(make("span", run.run_id, "history-id"));
-      button.appendChild(make("span", (run.verb || "") + " · rc=" + run.rc, "history-meta"));
+      button.dataset.runId = run.run_id || "";
+      const top = make("div", null, "history-row-top");
+      const left = make("div", null, "history-left");
+      left.appendChild(make("span", entry.time, "history-id"));
+      left.appendChild(make("span", info.verbText, "history-verb"));
+      left.appendChild(make("span", info.badge, "history-badge is-" + info.state));
+      top.appendChild(left);
+      if (info.statsText) top.appendChild(make("span", info.statsText, "history-meta"));
+      button.appendChild(top);
+      if (info.pickText) button.appendChild(make("div", info.pickText, "history-pick"));
       button.addEventListener("click", () => {
         if (!canLoadHistory(isBusy())) return;
         loadHistory(run.run_id);
       });
-      box.appendChild(button);
+      section.appendChild(button);
     });
-    updateHistoryAvailability();
-  } catch (err) {
-    /* toast 已由 api() 处理 */
+    box.appendChild(section);
+  });
+  updateHistoryAvailability();
+}
+
+function updateHistoryBanner() {
+  const banner = $("history-banner");
+  if (!banner) return;
+  if (!S.viewingHistory || !S.viewedRunId) {
+    banner.hidden = true;
+    return;
   }
+  banner.hidden = false;
+  clear(banner);
+  banner.appendChild(make("span", "正在回看历史记录：" + S.viewedRunId, "history-banner-text"));
+  const btn = make("button", "退出回看", "ghost tiny");
+  btn.type = "button";
+  btn.addEventListener("click", exitHistoryView);
+  banner.appendChild(btn);
+}
+
+function exitHistoryView() {
+  S.viewingHistory = false;
+  S.viewedRunId = null;
+  S.resultPick = Array.from(S.selection);
+  S.results = new Map();
+  S.rollingBack = false;
+  clearRollbackBanner();
+  clearLog();
+  renderResults();
+  renderHistoryList();
+  toast("已退出历史回看");
 }
 
 async function loadHistory(runId) {
@@ -1168,13 +1296,18 @@ async function loadHistory(runId) {
   }
   try {
     const data = await api("GET", "/api/history/" + encodeURIComponent(runId));
-    S.resultPick = [];
+    S.resultPick = (data.meta && Array.isArray(data.meta.pick)) ? data.meta.pick.slice() : [];
     S.results = new Map();
     S.rollingBack = false;
     S.viewedRunId = runId;
+    S.viewingHistory = true;
     clearRollbackBanner();
     (data.events || []).forEach((event) => {
-      if (event.event === "item_end") handleItem(event);
+      if (event.event === "item_end" && event.id) {
+        const entry = S.results.get(event.id) || { install: null, verify: null };
+        entry[event.phase === "verify" ? "verify" : "install"] = event.status || "failed";
+        S.results.set(event.id, entry);
+      }
       if (event.event === "rollback") S.rollingBack = true;
     });
     renderResults();
@@ -1184,6 +1317,7 @@ async function loadHistory(runId) {
       if (line) appendLog(line, "", logIdFromLine(line));
     });
     $("log").scrollTop = 0;
+    renderHistoryList();
     setMainTab("runs");
     setTab("results");
     toast("已载入历史：" + runId);
@@ -1422,6 +1556,9 @@ if (typeof module !== "undefined" && module.exports) {
     normalizeAdhocId: normalizeAdhocId,
     selectionResultIds: selectionResultIds,
     canLoadHistory: canLoadHistory,
+    groupHistoryByDate: groupHistoryByDate,
+    verbLabel: verbLabel,
+    historyRunSummary: historyRunSummary,
     joinLogLines: joinLogLines,
     appendLogLine: appendLogLine,
     logFileName: logFileName,

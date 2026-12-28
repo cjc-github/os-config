@@ -127,7 +127,9 @@ Pydantic 在构建时严格校验 schema、id、字段类型、backend/track/act
 
 ## Web UI
 
-`src/bin/ui.sh` 启动 FastAPI 服务，仅监听 `127.0.0.1`，使用一次性 token（`/?token=...`）与 HttpOnly cookie 鉴权：
+`src/bin/ui.sh` 启动 FastAPI 服务，仅监听 `127.0.0.1`，使用一次性 token（`/?token=...`）与 HttpOnly cookie 鉴权。
+
+历史页签按本地日期分组、组内时间倒序展示，显示成败徽标、运行统计与包摘要；回看历史时结果页顶部提供提示条与「退出回看」按钮。
 
 - `GET /api/catalog`、`/api/state`、`/api/installed`、`/api/status`
 - `POST /api/plan`、`/api/run`、`/api/sudo/check`

@@ -63,6 +63,46 @@ test("canLoadHistory blocks playback while a run is active", () => {
   assert.equal(app.canLoadHistory(true), false);
 });
 
+test("groupHistoryByDate groups by local date, sorts dates desc and times desc within a day", () => {
+  const runs = [
+    { run_id: "a", started: "2026-12-27T09:10:00", verb: "install", rc: 0 },
+    { run_id: "b", started: "2026-12-28T08:15:00", verb: "install", rc: 0 },
+    { run_id: "c", started: "2026-12-28T18:40:05", verb: "verify", rc: 1 },
+    { run_id: "d", started: "2026-12-27T23:59:59", verb: "update", rc: 0 },
+  ];
+  const groups = app.groupHistoryByDate(runs);
+  assert.deepEqual(groups.map((g) => g.date), ["2026-12-28", "2026-12-27"]);
+  assert.deepEqual(groups[0].items.map((it) => it.run.run_id), ["c", "b"]);
+  assert.deepEqual(groups[0].items.map((it) => it.time), ["18:40:05", "08:15:00"]);
+  assert.deepEqual(groups[1].items.map((it) => it.run.run_id), ["d", "a"]);
+  assert.deepEqual(app.groupHistoryByDate(null), []);
+});
+
+test("groupHistoryByDate falls back to run_id date and puts unknown dates last", () => {
+  const groups = app.groupHistoryByDate([
+    { run_id: "unknown", started: "" },
+    { run_id: "20261225-101112-abcdef", started: "not-a-date" },
+  ]);
+  assert.deepEqual(groups.map((g) => g.date), ["2026-12-25", "未知日期"]);
+  assert.equal(groups[0].items[0].time, "10:11:12");
+});
+
+
+test("historyRunSummary formats status badge, stats and truncated pick list", () => {
+  const ok = app.historyRunSummary({ rc: 0, verb: "install", ok: 3, skipped: 1, failed: 0, pick: ["a", "b", "c", "d", "e"] });
+  assert.equal(ok.state, "ok");
+  assert.equal(ok.badge, "成功");
+  assert.equal(ok.verbText, "安装");
+  assert.equal(ok.statsText, "成功 3 · 跳过 1");
+  assert.equal(ok.pickText, "a、b、c、d 等 5 项");
+  const bad = app.historyRunSummary({ rc: 2, verb: "remove", ok: 0, skipped: 0, failed: 2, pick: ["x"] });
+  assert.equal(bad.state, "fail");
+  assert.equal(bad.badge, "失败 rc=2");
+  assert.equal(bad.verbText, "卸载");
+  assert.equal(bad.statsText, "失败 2");
+});
+
+
 test("appendLogLine keeps raw stream order and drops the oldest line", () => {
   const lines = [];
   app.appendLogLine(lines, "git a", 4);

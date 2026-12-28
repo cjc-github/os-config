@@ -870,10 +870,12 @@ def create_app(config: AppConfig) -> FastAPI:
                 continue
             if not isinstance(meta, dict):
                 continue
+            pick = meta.get("pick") if isinstance(meta.get("pick"), list) else []
             runs.append({"run_id": meta.get("run_id") or rd.name, "verb": meta.get("verb", ""),
                          "started": meta.get("started", ""), "finished": meta.get("finished", ""),
                          "rc": meta.get("rc"), "ok": meta.get("ok", 0),
-                         "skipped": meta.get("skipped", 0), "failed": meta.get("failed", 0)})
+                         "skipped": meta.get("skipped", 0), "failed": meta.get("failed", 0),
+                         "pick": [p for p in pick if isinstance(p, str)][:50]})
         runs.sort(key=lambda x: str(x.get("started") or ""), reverse=True)
         return JSONResponse(runs)
 

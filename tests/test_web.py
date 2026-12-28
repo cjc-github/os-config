@@ -83,7 +83,8 @@ def test_plan_and_run_history(sandbox):
 
     listing = client.get("/api/history", headers=auth())
     assert listing.status_code == 200
-    assert any(r["run_id"] == run_id for r in listing.json())
+    assert any(r["run_id"] == run_id and r["pick"] == ["git"] for r in listing.json())
+    assert all(isinstance(r.get("pick"), list) for r in listing.json())
 
     res = client.post("/api/run", json={"verb": "remove", "pick": ["git"]}, headers=auth())
     assert res.status_code == 400
