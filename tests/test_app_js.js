@@ -20,6 +20,13 @@ test("joinLogLines separates log rows with newlines", () => {
   assert.equal(app.joinLogLines([]), "");
 });
 
+test("isLatestVersion recognizes latest keyword case-insensitively", () => {
+  assert.equal(app.isLatestVersion("latest"), true);
+  assert.equal(app.isLatestVersion(" Latest "), true);
+  assert.equal(app.isLatestVersion("2.1.228"), false);
+  assert.equal(app.isLatestVersion(""), false);
+});
+
 test("validAdhocToken accepts only apt/npm/snap tokens", () => {
   assert.equal(app.validAdhocToken("apt:jq"), true);
   assert.equal(app.validAdhocToken("npm:@scope/pkg"), true);

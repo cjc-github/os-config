@@ -133,12 +133,13 @@ Pydantic 在构建时严格校验 schema、id、字段类型、backend/track/act
 
 - 工具清单按中文分组折叠（默认展开含已选工具的分组），支持「全部 / 已选 / 已安装」筛选、中文组名搜索与组内三态全选；内联包收纳在折叠面板中。
 - 卸载统一走顶栏「卸载」动词与主选择（切换后执行按钮变为红色危险样式），在确认弹窗中列出产物；状态/校验统一走顶栏动词下拉，sudo 徽标可点击重新检测。
+- 大模型 CLI 的版本参数支持「最新版本 / 指定版本」分段切换：选最新版本时按 `latest` 跟随最新（升级已装版本请用「更新」动词或强制重装），选指定版本时锁定到具体版本号。选中这些工具时参数面板右上角提供「获取最新版本」按钮，通过 `POST /api/versions/latest` 并发查询 npm 源最新版本（只读查询不写 `ui.env`，跟随页面上的包名与 npm 源参数），并在各参数下方显示最新版本号、支持一键填入指定最新版本。
 - 历史记录按本地日期分组、组内时间倒序，显示成败徽标、统计与包摘要；回看历史时结果页顶部有提示条与「退出回看」按钮；日志支持关键字过滤（复制/下载跟随过滤结果）。
 
 HTTP 接口：
 
 - `GET /api/catalog`、`/api/state`、`/api/installed`、`/api/status`
-- `POST /api/plan`、`/api/run`、`/api/sudo/check`
+- `POST /api/plan`、`/api/run`、`/api/sudo/check`、`POST /api/versions/latest`
 - `GET /api/events`（SSE 实时日志/事件）、`/api/history`
 - 静态页面与原生前端无构建步骤；运行记录在 `var/state/ui/runs/<run_id>/`。
 

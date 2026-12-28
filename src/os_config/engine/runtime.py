@@ -120,6 +120,11 @@ class Runtime:
             "win_deps": [ex(d) for d in tool.win_deps],
             "win_action": ex(tool.win_action),
         }
+        # 版本值写为 latest 表示跟随最新而非锁定具体版本号：归一化为 track=latest，
+        # 避免后端把 "latest" 字符串与 --version 输出的实际版本号比较导致状态/校验误判。
+        if updated["track"] == "pin" and updated["version"].strip().lower() == "latest":
+            updated["track"] = "latest"
+            updated["version"] = ""
         return tool.model_copy(update=updated)
 
     def _validate_catalog(self) -> None:

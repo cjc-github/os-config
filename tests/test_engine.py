@@ -59,6 +59,27 @@ def test_runtime_selection_and_variables(rt_factory):
     rt = rt_factory({"CLAUDE_CODE_PKG": "@custom/claude"})
     assert len(rt.tool_order) == 104
     assert rt.tools["claude"].packages == "@custom/claude"
+
+
+def test_pin_version_latest_normalizes_to_track_latest(rt_factory, monkeypatch):
+    rt = rt_factory({"CLAUDE_CODE_VERSION": "latest", "CODEX_VERSION": "1.2.3"})
+    claude = rt.tools["claude"]
+    assert claude.track == "latest" and claude.version == ""
+    codex = rt.tools["codex"]
+    assert codex.track == "pin" and codex.version == "1.2.3"
+
+    # track=latest 下安装走 pkg@latest，且状态判断只查命令存在、不把 "latest" 当版本号比对
+    b = Backends(rt)
+    monkeypatch.setattr(b, "_cmd_exists", lambda name, env=None: name == "claude")
+    assert b._npm_tool_state(claude) is True
+    assert b._npm_verify(claude) == 0
+
+    captured = {}
+    monkeypatch.setattr(b, "_cmd_exists", lambda name, env=None: True)
+    monkeypatch.setattr(b, "_npm_selfcheck", lambda tool: True)
+    monkeypatch.setattr(rt, "run_step", lambda desc, args, **kw: captured.setdefault("args", args) or True)
+    assert b._npm_install_impl(claude, True) == 0
+    assert captured["args"][-1].endswith("@latest")
     assert rt.resolve_deployment("minimal")[:3] == ["mirrors", "ca-certificates", "curl"]
     assert len(rt.resolve_deployment("dev")) == 56
     ident = rt.resolve_tokens(["apt:my-tool", "npm:@scope/pkg"], "test")

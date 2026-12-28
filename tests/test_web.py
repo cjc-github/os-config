@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
+from os_config.web import schema
 from os_config.web.app import AppConfig, create_app
 
 
@@ -56,6 +58,46 @@ def test_auth_catalog_state_and_static(sandbox):
     res = client.get("/static/app.js", headers=auth())
     assert res.status_code == 200
     assert res.headers.get("cache-control") == "no-cache"
+
+
+def test_version_fields_allow_latest():
+    claude_fields = {f["key"]: f for g in schema.PARAM_GROUPS if g["id"] == "claude" for f in g["fields"]}
+    assert claude_fields["CLAUDE_CODE_VERSION"]["allow_latest"] is True
+    # latest 合法，空串仍拒绝（catalog 使用 ${VAR:-默认}，但空串不应作为 pin 版本提交）
+    schema.validate_params({"CLAUDE_CODE_VERSION": "latest"}, [])
+    schema.validate_params({"CLAUDE_CODE_VERSION": "1.2.3"}, [])
+    with pytest.raises(schema.ValidationError):
+        schema.validate_params({"CLAUDE_CODE_VERSION": ""}, [])
+
+
+def test_latest_versions_endpoint(sandbox, monkeypatch):
+    from os_config.web import app as web_app
+
+    calls = []
+
+    def fake_fetch(pkg, registry):
+        calls.append((pkg, registry))
+        if "broken" in pkg:
+            raise RuntimeError("模拟网络超时")
+        return "9.9.9"
+
+    monkeypatch.setattr(web_app, "_fetch_npm_latest", fake_fetch)
+    client = setup_app(sandbox)
+    body = {"params": {"CLAUDE_CODE_PKG": "@scope/broken-pkg", "NPM_REGISTRY": "https://registry.npmmirror.com"}, "force": True}
+    assert client.post("/api/versions/latest", json=body).status_code == 401
+
+    res = client.post("/api/versions/latest", json=body, headers=auth())
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["items"]) == 7
+    by_key = {it["key"]: it for it in data["items"]}
+    assert by_key["CODEX_VERSION"]["latest"] == "9.9.9" and by_key["CODEX_VERSION"]["error"] == ""
+    assert by_key["CLAUDE_CODE_VERSION"]["latest"] == "" and "模拟网络超时" in by_key["CLAUDE_CODE_VERSION"]["error"]
+    # 只读查询不应把页面参数写入 ui.env
+    assert not (sandbox["config"] / "ui.env").exists()
+
+    bad = client.post("/api/versions/latest", json={"params": {"NPM_REGISTRY": "file:///etc"}}, headers=auth())
+    assert bad.status_code == 400
 
 
 def test_plan_and_run_history(sandbox):

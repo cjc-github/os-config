@@ -8,6 +8,8 @@ const S = {
   paramGroups: [],
   selection: new Set(),
   params: {},
+  latestVersions: {},
+  latestFetching: false,
   resetParams: new Set(),
   originalParams: {},
   defaults: {},
@@ -591,6 +593,10 @@ function defaultValue(field) {
   return "";
 }
 
+function isLatestVersion(value) {
+  return String(value === undefined || value === null ? "" : value).trim().toLowerCase() === "latest";
+}
+
 function schedulePlan(delay) {
   window.clearTimeout(S.planTimer);
   S.planTimer = window.setTimeout(runPlan, delay === undefined ? 300 : delay);
@@ -693,6 +699,35 @@ function updateParamBadge() {
   badge.textContent = "已修改 " + count;
 }
 
+function updateFetchVersionsBtn() {
+  const btn = $("fetch-versions-btn");
+  if (!btn) return;
+  const show = visibleGroups().some((g) => (g.fields || []).some((f) => f.allow_latest));
+  btn.hidden = !show;
+  btn.disabled = S.latestFetching;
+  btn.textContent = S.latestFetching ? "查询中…" : "获取最新版本";
+}
+
+async function fetchLatestVersions() {
+  if (S.latestFetching) return;
+  S.latestFetching = true;
+  updateFetchVersionsBtn();
+  try {
+    const data = await api("POST", "/api/versions/latest", {
+      params: S.params,
+      force: true,
+    });
+    (data.items || []).forEach((item) => {
+      if (item && item.key) S.latestVersions[item.key] = item;
+    });
+  } catch (err) {
+    // 接口错误 toast 已由 api() 提示
+  } finally {
+    S.latestFetching = false;
+    renderParams();
+  }
+}
+
 function renderParams() {
   const box = $("params");
   clear(box);
@@ -700,6 +735,7 @@ function renderParams() {
   const hasSecret = groups.some((g) => (g.fields || []).some((f) => f.secret));
   $("clear-secrets-wrap").hidden = !hasSecret;
   updateParamBadge();
+  updateFetchVersionsBtn();
   if (!groups.length) {
     const empty = make("div", null, "params-empty");
     empty.appendChild(make("p", "所选工具没有需要调整的参数", "params-empty-title"));
@@ -748,7 +784,7 @@ function renderParams() {
       } else if (Object.prototype.hasOwnProperty.call(S.secrets, field.key) && S.secrets[field.key]) {
         input.placeholder = "已设置（输入新值以覆盖）";
       }
-      input.addEventListener("input", () => {
+      const commitInput = () => {
         S.resetParams.delete(field.key);
         if (field.secret && input.value === "") {
           delete S.params[field.key];
@@ -758,8 +794,98 @@ function renderParams() {
           S.params[field.key] = input.value;
         }
         updateParamBadge();
+      };
+      input.addEventListener("input", () => {
+        commitInput();
+        if (syncVersionMode) syncVersionMode(input.value);
       });
-      line.appendChild(input);
+
+      let syncVersionMode = null;
+      if (field.allow_latest) {
+        // 允许「最新版本 / 指定版本」切换的版本参数：分段按钮 + 输入框 + 动态说明
+        const wrap = make("div", null, "version-field");
+        const switchBox = make("div", null, "version-switch");
+        switchBox.setAttribute("role", "group");
+        switchBox.setAttribute("aria-label", (field.label || field.key) + "方式");
+        const btnLatest = make("button", "最新版本", "seg-btn");
+        btnLatest.type = "button";
+        const btnPin = make("button", "指定版本", "seg-btn");
+        btnPin.type = "button";
+        switchBox.appendChild(btnLatest);
+        switchBox.appendChild(btnPin);
+        wrap.appendChild(switchBox);
+        wrap.appendChild(input);
+        const hint = make("div", null, "version-hint");
+        wrap.appendChild(hint);
+        const latestRow = make("div", null, "version-latest-row");
+        wrap.appendChild(latestRow);
+        line.appendChild(wrap);
+
+        const renderLatestRow = () => {
+          clear(latestRow);
+          const info = S.latestVersions[field.key];
+          if (!info) {
+            latestRow.appendChild(make("span", S.latestFetching
+              ? "正在查询远端最新版本…"
+              : "远端最新版：点击右上角「获取最新版本」查询"));
+            return;
+          }
+          if (info.error) {
+            latestRow.appendChild(make("span", "最新版查询失败：" + info.error, "is-error"));
+            return;
+          }
+          latestRow.appendChild(make("span", "npm 最新版：" + info.latest));
+          const cur = input.value.trim().replace(/^v/, "");
+          const sameVersion = !isLatestVersion(input.value) && cur === String(info.latest).replace(/^v/, "");
+          const useBtn = make("button", sameVersion ? "当前已是此版本" : "填入 " + info.latest, "ghost tiny");
+          useBtn.type = "button";
+          useBtn.disabled = sameVersion;
+          useBtn.addEventListener("click", () => {
+            lastSpecific = info.latest;
+            input.value = info.latest;
+            commitInput();
+            syncVersionMode(input.value);
+          });
+          latestRow.appendChild(useBtn);
+        };
+
+        let lastSpecific = isLatestVersion(input.value) ? defaultValue(field) : input.value;
+        syncVersionMode = (value) => {
+          const latest = isLatestVersion(value);
+          btnLatest.classList.toggle("is-on", latest);
+          btnPin.classList.toggle("is-on", !latest);
+          btnLatest.setAttribute("aria-pressed", latest ? "true" : "false");
+          btnPin.setAttribute("aria-pressed", latest ? "false" : "true");
+          input.disabled = latest;
+          input.placeholder = latest ? "latest" : (field.placeholder || "");
+          hint.textContent = latest
+            ? "跟随最新版（latest）：已安装时「安装」会跳过，升级到最新请用「更新」动词或勾选强制重装。"
+            : "锁定到指定版本号；仓库默认版本为 " + (defaultValue(field) || field.placeholder || "—") + "。";
+          renderLatestRow();
+        };
+        btnLatest.addEventListener("click", () => {
+          if (!isLatestVersion(input.value) && input.value) lastSpecific = input.value;
+          input.value = "latest";
+          commitInput();
+          syncVersionMode(input.value);
+        });
+        btnPin.addEventListener("click", () => {
+          if (isLatestVersion(input.value)) {
+            input.value = lastSpecific || defaultValue(field) || field.placeholder || "";
+            commitInput();
+          }
+          syncVersionMode(input.value);
+          input.focus();
+        });
+        syncVersionMode(input.value);
+      } else if (field.hint) {
+        const wrap = make("div", null, "field-stack");
+        wrap.appendChild(input);
+        wrap.appendChild(make("div", field.hint, "version-hint"));
+        line.appendChild(wrap);
+      } else {
+        line.appendChild(input);
+      }
       const reset = make("button", "恢复默认", "ghost tiny");
       reset.type = "button";
       reset.addEventListener("click", () => {
@@ -771,6 +897,8 @@ function renderParams() {
           input.placeholder = S.clearSecretsApplied.has(field.key) && S.secrets[field.key]
             ? "将清除已保存的口令"
             : "保存后恢复为默认";
+        } else if (syncVersionMode) {
+          syncVersionMode(input.value);
         }
       });
       line.appendChild(reset);
@@ -1603,6 +1731,7 @@ function wireEvents() {
     applyClearSecrets($("clear-secrets").checked);
   });
   $("plan-btn").addEventListener("click", () => runPlan());
+  $("fetch-versions-btn").addEventListener("click", () => fetchLatestVersions());
   $("sudo-badge").addEventListener("click", () => {
     if (S.running) return;
     renderSudo(true);
@@ -1708,6 +1837,7 @@ if (typeof module !== "undefined" && module.exports) {
     historyRunSummary: historyRunSummary,
     filterLogLines: filterLogLines,
     modifiedParamCount: modifiedParamCount,
+    isLatestVersion: isLatestVersion,
     joinLogLines: joinLogLines,
     appendLogLine: appendLogLine,
     logFileName: logFileName,

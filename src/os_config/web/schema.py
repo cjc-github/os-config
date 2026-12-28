@@ -130,6 +130,7 @@ def _valid_required_version(value: str) -> bool:
     进而让**整个 catalog 加载失败**——所有 install/status/verify/doctor
     一并不可用。普通版本键（nvm/NODE_VERSION）允许留空表示"用默认值"，
     但 pin 版本没有"不锁版本"这个语义，所以这里直接拒绝空值。
+    可以填写 ``latest`` 表示跟随最新版本（引擎会按 track=latest 处理）。
     """
     if value == "":
         return False
@@ -182,7 +183,8 @@ PARAM_KEYS: frozenset[str] = frozenset(PARAM_SPECS)
 
 
 def _field(key: str, label: str, *, type: str = "text", options=None,
-           placeholder: str = "", secret: bool = False) -> dict:
+           placeholder: str = "", secret: bool = False,
+           allow_latest: bool = False, hint: str = "") -> dict:
     return {
         "key": key,
         "label": label,
@@ -190,6 +192,8 @@ def _field(key: str, label: str, *, type: str = "text", options=None,
         "options": options or [],
         "placeholder": placeholder,
         "secret": secret,
+        "allow_latest": allow_latest,
+        "hint": hint,
     }
 
 
@@ -262,7 +266,8 @@ PARAM_GROUPS: list[dict] = [
         "fields": [
             _field("NVM_VERSION", "nvm 版本", placeholder="v0.40.1"),
             _field("NODE_LTS_MAJOR", "LTS 主版本", placeholder="22"),
-            _field("NODE_VERSION", "指定版本", placeholder="v22.11.0"),
+            _field("NODE_VERSION", "指定版本", placeholder="v22.11.0",
+                   hint="留空则安装上方 LTS 主版本下的最新 Node.js。"),
             _field("NPM_REGISTRY", "npm 源",
                    placeholder="https://registry.npmmirror.com"),
         ],
@@ -274,7 +279,7 @@ PARAM_GROUPS: list[dict] = [
         "fields": [
             _field("CLAUDE_CODE_PKG", "npm 包名",
                    placeholder="@anthropic-ai/claude-code"),
-            _field("CLAUDE_CODE_VERSION", "锁定版本", placeholder="2.1.228"),
+            _field("CLAUDE_CODE_VERSION", "安装版本", placeholder="2.1.228", allow_latest=True),
         ],
     },
     {
@@ -283,7 +288,7 @@ PARAM_GROUPS: list[dict] = [
         "tools": ["codex"],
         "fields": [
             _field("CODEX_PKG", "npm 包名", placeholder="@openai/codex"),
-            _field("CODEX_VERSION", "锁定版本", placeholder="0.147.0"),
+            _field("CODEX_VERSION", "安装版本", placeholder="0.147.0", allow_latest=True),
         ],
     },
     {
@@ -292,7 +297,7 @@ PARAM_GROUPS: list[dict] = [
         "tools": ["opencode"],
         "fields": [
             _field("OPENCODE_PKG", "npm 包名", placeholder="opencode-ai"),
-            _field("OPENCODE_VERSION", "锁定版本", placeholder="1.18.18"),
+            _field("OPENCODE_VERSION", "安装版本", placeholder="1.18.18", allow_latest=True),
         ],
     },
     {
@@ -301,7 +306,7 @@ PARAM_GROUPS: list[dict] = [
         "tools": ["gemini"],
         "fields": [
             _field("GEMINI_PKG", "npm 包名", placeholder="@google/gemini-cli"),
-            _field("GEMINI_VERSION", "锁定版本", placeholder="0.66.0"),
+            _field("GEMINI_VERSION", "安装版本", placeholder="0.66.0", allow_latest=True),
         ],
     },
     {
@@ -311,7 +316,7 @@ PARAM_GROUPS: list[dict] = [
         "fields": [
             _field("QWEN_CODE_PKG", "npm 包名",
                    placeholder="@qwen-code/qwen-code"),
-            _field("QWEN_CODE_VERSION", "锁定版本", placeholder="0.26.2"),
+            _field("QWEN_CODE_VERSION", "安装版本", placeholder="0.26.2", allow_latest=True),
         ],
     },
     {
@@ -320,7 +325,7 @@ PARAM_GROUPS: list[dict] = [
         "tools": ["copilot"],
         "fields": [
             _field("COPILOT_PKG", "npm 包名", placeholder="@github/copilot"),
-            _field("COPILOT_VERSION", "锁定版本", placeholder="1.0.105"),
+            _field("COPILOT_VERSION", "安装版本", placeholder="1.0.105", allow_latest=True),
         ],
     },
     {
@@ -329,7 +334,7 @@ PARAM_GROUPS: list[dict] = [
         "tools": ["iflow"],
         "fields": [
             _field("IFLOW_PKG", "npm 包名", placeholder="@iflow-ai/iflow-cli"),
-            _field("IFLOW_VERSION", "锁定版本", placeholder="0.5.19"),
+            _field("IFLOW_VERSION", "安装版本", placeholder="0.5.19", allow_latest=True),
         ],
     },
 ]
