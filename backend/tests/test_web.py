@@ -19,9 +19,6 @@ def _make_dist(sandbox):
 
 
 def setup_app(sandbox):
-    from os_config.paths import Paths
-    from pathlib import Path
-    pkg = Path(__file__).resolve().parent.parent / "src" / "os_config"
     cfg = AppConfig(
         root=sandbox["root"],
         static_dir=_make_dist(sandbox),
@@ -260,3 +257,8 @@ def test_compat_shims_and_token_cookie_via_api(sandbox):
     assert client.get("/assets/missing.js", headers=auth()).status_code == 404
     assert client.get("/any/route", headers=auth()).status_code == 200
     assert client.get("/api/not-exist", headers=auth()).status_code == 404
+
+
+def test_health_endpoint(sandbox):
+    client = setup_app(sandbox)
+    assert client.get("/api/health", headers=auth()).json() == {"ok": True}

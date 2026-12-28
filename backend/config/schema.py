@@ -353,7 +353,7 @@ _ADHOC_SPEC_RE = re.compile(r"^[A-Za-z0-9@][A-Za-z0-9._+/@=:~-]*$")
 def normalize_adhoc_id(token: str) -> tuple[str, str, str]:
     """把 ``backend:spec`` 转为 ``(id, backend, spec)``。
 
-    id 的生成规则与 ``src/os_config/engine/runtime.py`` 保持一致：
+    id 的生成规则与 ``backend/os_config/engine/runtime.py`` 保持一致：
     包名转小写、非 ``[a-z0-9_-]`` 字符换成 ``-``，再去掉首尾的 ``-``。
     """
     if not isinstance(token, str):

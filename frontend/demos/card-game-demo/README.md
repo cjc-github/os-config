@@ -26,7 +26,7 @@
 
 ```bash
 python3 -m pip install pillow
-python3 src/demos/card-game-demo/gen_art.py
+python3 frontend/demos/card-game-demo/gen_art.py
 ```
 
 ## 进阶方向

@@ -73,7 +73,7 @@ def _list_json(rt: Runtime) -> None:
 
 def _list_human(rt: Runtime) -> None:
     click.echo("")
-    click.echo("工具目录（src/os_config/deployments/*.json）")
+    click.echo("工具目录（backend/os_config/deployments/*.json）")
     click.echo(f"  {'ID':<14} {'GROUP':<10} {'TYPE':<22} {'DEPS':<16} DESC")
     for tid in rt.tool_order:
         t = rt.tools[tid]
@@ -81,7 +81,7 @@ def _list_human(rt: Runtime) -> None:
         click.echo(f"  {tid:<14} {t.group:<10} {typ:<22} {' '.join(t.deps) or '-':<16} {t.desc or '-'}")
     if rt.deployment_order:
         click.echo("")
-        click.echo("部署清单（src/os_config/deployments/*.json）")
+        click.echo("部署清单（backend/os_config/deployments/*.json）")
         click.echo(f"  {'NAME':<14} DESC")
         for name in rt.deployment_order:
             click.echo(f"  {name:<14} {rt.deployments[name].desc or '-'}")

@@ -2,7 +2,7 @@
 
 ## 数据层
 
-- JSON 唯一事实来源：`src/os_config/deployments/catalog.json` + 内置部署清单 JSON
+- JSON 唯一事实来源：`backend/os_config/deployments/catalog.json` + 内置部署清单 JSON
 - Pydantic 严格校验：schema/id/字段类型/backend/track/action/deps/Windows 字段/重复键
 - SQLAlchemy 2.0 + SQLite 原子建库：`var/db/os-config.db`，按源内容哈希自动重建
 - 变量展开：`$VAR` / `${VAR}` / `${VAR:-默认值}`；desc/group/artifacts 不加载期展开
@@ -26,7 +26,7 @@
 ## CLI 与兼容入口
 
 - `os-config` / `os-config-ui` console scripts
-- 兼容脚本：`src/bin/setup.sh`、`setup.ps1`、`bootstrap.sh/.ps1`、`ui.sh/.ps1`
+- 兼容脚本：`scripts/setup.sh`、`setup.ps1`、`bootstrap.sh/.ps1`、`ui.sh/.ps1`
 - 选项：`--profile`、`--pick`、`--all`、`--list --json`、`--dry-run`、`--force`、`--fix`、`--keep-going`、`--no-sudo`、`--yes`、`--output`、`--debug`
 
 ## Web UI

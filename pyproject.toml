@@ -24,8 +24,9 @@ os-config = "os_config.cli:main"
 os-config-ui = "backend.app:main"
 
 [tool.setuptools.packages.find]
-where = ["src", "."]
+where = [".", "backend"]
 include = ["os_config*", "backend*"]
+exclude = ["backend.os_config*", "backend.tests*"]
 
 [tool.setuptools.package-data]
 os_config = [
@@ -34,5 +35,5 @@ os_config = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "backend/tests"]
-pythonpath = ["src", "."]
+testpaths = ["backend/tests"]
+pythonpath = [".", "backend"]

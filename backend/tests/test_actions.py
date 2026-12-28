@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 
-from tests.conftest import write_exec
+from conftest import write_exec
 
 
 def _fake_sudo(bin_dir):

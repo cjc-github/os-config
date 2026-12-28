@@ -51,7 +51,7 @@ def export_run(rt, output: Path | None = None) -> int:
     tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     tmp.replace(out)
     rt.ok(f"已导出 {len(ordered)} 项 → {out}")
-    rt.info("新机器复刻：cp src/os_config/config/user.env.example src/os_config/config/user.env（按导出参数核对）")
+    rt.info("新机器复刻：cp backend/os_config/config/user.env.example backend/os_config/config/user.env（按导出参数核对）")
     rt.info(f"            os-config install --profile {profile_name}")
     for tid in ordered:
         print(f"  {tid:<14} {rt.tools[tid].desc}")

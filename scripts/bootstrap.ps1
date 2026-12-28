@@ -1,8 +1,8 @@
 ﻿#Requires -Version 5.1
-# setup.ps1 —— 兼容入口：转发到 Python 包 os_config
+# bootstrap.ps1 —— 兼容入口：从 JSON 生成 SQLite
 $ErrorActionPreference = 'Continue'
-$root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path))
-$env:PYTHONPATH = (Join-Path $root 'src') + $(if ($env:PYTHONPATH) { ';' + $env:PYTHONPATH } else { '' })
+$root = Split-Path -Parent $PSScriptRoot
+$env:PYTHONPATH = (Join-Path $root 'backend') + ';' + $root + $(if ($env:PYTHONPATH) { ';' + $env:PYTHONPATH } else { '' })
 $py = $null
 $pyArgs = @()
 foreach ($cand in @(@{E='python3';A=@()}, @{E='python';A=@()}, @{E='py';A=@('-3')})) {
@@ -12,6 +12,6 @@ foreach ($cand in @(@{E='python3';A=@()}, @{E='python';A=@()}, @{E='py';A=@('-3'
   if ($LASTEXITCODE -eq 0) { $py = $cand.E; $pyArgs = @($cand.A); break }
 }
 if ($null -eq $py) { Write-Error '需要 Python 3'; exit 1 }
-$runArgs = @($pyArgs) + @('-m', 'os_config') + @($args)
+$runArgs = @($pyArgs) + @('-m', 'os_config.db.build') + @($args)
 & $py @runArgs
 exit $LASTEXITCODE

@@ -15,6 +15,12 @@ from backend.api.deps import json_body
 router = APIRouter()
 
 
+@router.get("/health")
+def api_health():
+    # 轻量就绪探针：不触发目录子进程与 SQLite 建库，供启动脚本快速轮询
+    return {"ok": True}
+
+
 @router.post("/sudo/check")
 async def api_sudo(request: Request):
     await json_body(request)

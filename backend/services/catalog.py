@@ -25,10 +25,10 @@ def env_for(config: AppConfig) -> dict[str, str]:
     env["OS_CONFIG_LOG_DIR"] = str(config.logs_dir)
     env["OS_CONFIG_DB"] = str(config.db_file)
     roots: list[str] = []
-    # os_config 所在的源码目录（src/ 或 site-packages/），与 backend 包所在位置解耦
+    # os_config 所在的源码目录（backend/ 或 site-packages/），与 backend Web 包所在位置解耦
     pkg_src = Path(os_config.__file__).resolve().parents[1]
     roots.append(str(pkg_src))
-    root_src = config.root / "src"
+    root_src = config.root / "backend"
     if root_src.is_dir() and str(root_src) not in roots:
         roots.append(str(root_src))
     for entry in sys.path:

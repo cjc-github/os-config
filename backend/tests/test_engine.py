@@ -116,7 +116,7 @@ def test_export_and_doctor(rt_factory, sandbox, monkeypatch):
 
 
 def test_backend_apt_with_fakes(rt_factory, sandbox):
-    from tests.conftest import write_exec
+    from conftest import write_exec
     b = sandbox["bin"]
     write_exec(b / "sudo", "#!/usr/bin/env bash\nwhile [[ \"${1:-}\" == -* ]]; do shift; done\nexec \"$@\"\n")
     write_exec(b / "dpkg-query", "#!/usr/bin/env bash\nif [[ \"$*\" == *Status* ]]; then printf 'install ok installed'; else printf '1.0'; fi\n")

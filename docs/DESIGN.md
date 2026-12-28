@@ -4,7 +4,7 @@
 
 `os-config` 是一个声明式开发环境初始化与部署工具：
 
-- 用 `src/os_config/deployments/*.json` 描述工具目录与部署清单（唯一事实来源）。
+- 用 `backend/os_config/deployments/*.json` 描述工具目录与部署清单（唯一事实来源）。
 - 通过 Pydantic 严格校验，SQLAlchemy 生成 SQLite 读模型 `var/db/os-config.db`。
 - 用 Python 单体引擎执行七动词：`install` / `update` / `remove` / `verify` / `status` / `export` / `doctor`。
 - 通过 Click 提供 CLI，通过 FastAPI 提供只监听本机的 Web UI。
@@ -13,30 +13,36 @@
 ## 2. 目录结构
 
 ```text
-src/os_config/
-  cli.py                  Click CLI
-  models.py               Pydantic 数据模型
-  paths.py / env.py       路径与 env 配置加载
-  db/
-    models.py             SQLAlchemy ORM
-    repository.py         校验、原子建库、查询
-    build.py              python -m os_config.db.build
-  engine/
-    runtime.py            运行时上下文（配置/平台/日志/状态/回滚/代理）
-    orchestrator.py       编排器
-    graph.py / state.py / rollback.py / events.py / logging.py
-    backends.py           apt/npm/snap/winget/builtin
-    export.py / doctor.py
-  actions/                git/proxy/ssh/mirrors/syslog/nosuspend/nodejs
-  platforms/              linux.py / windows.py
-  web/
-    app.py                FastAPI + SSE + RunJob
-    schema.py             参数与路径校验
-    static/               原生前端
-  deployments/            部署 JSON
-  config/                 versions.env / user.env.example
-tests/                    pytest + Node 测试
-src/bin/                  兼容入口脚本
+backend/
+  app.py                  FastAPI 应用工厂与 uvicorn 入口
+  api/                    Web HTTP 路由
+  services/               Web 业务编排（runner / SSE / 清单 / 版本 / 系统）
+  config/                 Web 配置、鉴权与参数校验
+  os_config/              引擎与 CLI 包（import os_config）
+    cli.py                Click CLI
+    models.py             Pydantic 数据模型
+    paths.py / env.py     路径与 env 配置加载
+    db/
+      models.py           SQLAlchemy ORM
+      repository.py       校验、原子建库、查询
+      build.py            python -m os_config.db.build
+    engine/
+      runtime.py          运行时上下文（配置/平台/日志/状态/回滚/代理）
+      orchestrator.py     编排器
+      graph.py / state.py / rollback.py / events.py / logging.py
+      backends.py         apt/npm/snap/winget/builtin
+      export.py / doctor.py
+    actions/              git/proxy/ssh/mirrors/syslog/nosuspend/nodejs
+    platforms/            linux.py / windows.py
+    web/                  兼容薄层（转发到 backend.*）
+    deployments/          部署 JSON
+    config/               versions.env / user.env.example
+  tests/                  全部 Python pytest 测试
+frontend/
+  src/                    Vue 3 + TypeScript 前端源码
+  demos/                  独立网页 Demo
+  tests/                  Node Demo 测试
+scripts/                  start.* 一键启动与 setup / bootstrap / ui 兼容入口脚本
 var/                      运行时数据（gitignore）
 ```
 
@@ -75,7 +81,7 @@ var/                      运行时数据（gitignore）
 
 ## 7. Web UI
 
-`os_config.web.app` 是 FastAPI 应用：
+`backend.app` 是 FastAPI 应用（`os_config.web.app` 为转发兼容层）：
 
 - 鉴权：query/header/cookie token，`secrets.compare_digest`；根路径带 token 时写入 HttpOnly+SameSite=Strict cookie。
 - 目录与状态直接读取 Python 数据层；计划/运行通过子进程调用同一 CLI（`OS_CONFIG_EVENTS` 采集事件）。
@@ -84,7 +90,7 @@ var/                      运行时数据（gitignore）
 
 ## 8. 扩展
 
-- 加工具：编辑 `src/os_config/deployments/catalog.json` 的 tools，运行 `./src/bin/bootstrap.sh`。
+- 加工具：编辑 `backend/os_config/deployments/catalog.json` 的 tools，运行 `./scripts/bootstrap.sh`。
 - 加部署清单：在 `deployments/` 新增 `kind=deployment` 的 JSON。
-- 加配置动作：在 `src/os_config/actions/` 实现 `apply/remove/verify/status`，在 `actions/__init__.py` 注册，并新增 catalog config 条目。
+- 加配置动作：在 `backend/os_config/actions/` 实现 `apply/remove/verify/status`，在 `actions/__init__.py` 注册，并新增 catalog config 条目。
 - 加后端：在 `engine/backends.py` 实现 `_<backend>_<verb>` 并加入 `SUPPORTED`，同步 `models.py` 白名单。

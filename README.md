@@ -3,12 +3,12 @@
 声明式的开发环境初始化与部署工具：用 **JSON 部署清单** 声明工具与配方，采用前后端分离架构（`backend/` FastAPI + `frontend/` Vue 3），共用同一套 Python 引擎与 CLI。
 
 ```text
-src/os_config/deployments/*.json
+backend/os_config/deployments/*.json
         │  Pydantic 校验 + SQLAlchemy 建库
         ▼
 var/db/os-config.db (SQLite)
         │
-        ├── CLI：os-config / src/bin/setup.sh（Click）
+        ├── CLI：os-config / scripts/setup.sh（Click）
         ├── 引擎：install / update / remove / verify / status / export / doctor
         ├── 动作：git / proxy / ssh / mirrors / syslog / nosuspend / nodejs
         └── Web：backend/（FastAPI + SSE） ◄── HTTP / SSE ── frontend/（Vue 3 + Vite + Pinia）
@@ -20,10 +20,10 @@ var/db/os-config.db (SQLite)
 
 ```bash
 python3 -m pip install -e ".[dev]"                  # 安装包与依赖（Click/Pydantic/SQLAlchemy/FastAPI）
-./src/bin/bootstrap.sh                              # 校验 src/os_config/deployments/*.json 并生成 SQLite
-./src/bin/setup.sh --list                            # 查看工具目录与部署清单
-./src/bin/setup.sh --dry-run                         # 默认 profile=default，只打印计划
-./src/bin/setup.sh install --profile minimal         # 真正安装
+./scripts/bootstrap.sh                              # 校验 backend/os_config/deployments/*.json 并生成 SQLite
+./scripts/setup.sh --list                            # 查看工具目录与部署清单
+./scripts/setup.sh --dry-run                         # 默认 profile=default，只打印计划
+./scripts/setup.sh install --profile minimal         # 真正安装
 ```
 
 安装后也可以直接使用 console script：
@@ -33,7 +33,7 @@ os-config --list
 os-config install --profile dev
 ```
 
-`src/bin/setup.sh` / `setup.ps1` / `bootstrap.sh` / `ui.sh` 是兼容入口，内部都转发到 Python 包 `os_config`；Windows 与 Linux 共用同一份 Python 引擎和平台适配器。
+`scripts/setup.sh` / `setup.ps1` / `bootstrap.sh` / `ui.sh` 是兼容入口，内部都转发到 Python 包 `os_config`；Windows 与 Linux 共用同一份 Python 引擎和平台适配器。
 
 启动本机 Web UI（首次使用前端前需先在 `frontend/` 下执行 `npm ci`）：
 
@@ -43,8 +43,8 @@ os-config install --profile dev
 ./start.sh --mode prod --no-build   # 生产模式跳过构建（要求 frontend/dist 已存在）
 
 # 兼容入口（等价于生产单端口模式，不自动执行前端构建）
-./src/bin/ui.sh                       # 启动并自动打开浏览器（需已构建 frontend/dist）
-./src/bin/ui.sh --no-open --port 8765 # 只打印地址
+./scripts/ui.sh                       # 启动并自动打开浏览器（需已构建 frontend/dist）
+./scripts/ui.sh --no-open --port 8765 # 只打印地址
 os-config-ui --port 8765              # pip 安装后的 console script 入口
 ```
 
@@ -57,12 +57,23 @@ os-config-ui --port 8765              # pip 安装后的 console script 入口
 ```text
 pyproject.toml
 start.sh / start.ps1     根目录一键启动入口（转发到 scripts/start.sh | scripts/start.ps1）
-backend/                 Web 后端层（Python / FastAPI，复用 src/os_config 引擎）
+backend/                 Python 后端（Web 服务 + 引擎/CLI + 全部 Python 测试）
   app.py                 create_app 工厂、SPA/静态产物托管、token Cookie 下发、uvicorn 入口
   api/                   HTTP 路由层（catalog / lists / versions / system / runs，统一 /api + 鉴权）
   services/              业务编排层（运行任务 runner、SSE 事件总线、清单、版本、系统状态）
   config/                Web 配置（settings / security 鉴权 / schema 参数校验）
-  tests/                 后端 API 与 Web 层 pytest 用例
+  os_config/             引擎与 CLI 包（源码目录调整，import os_config 包名不变）
+    cli.py               Click 命令行入口（七动词 + bootstrap）
+    models.py            Pydantic 数据契约（ToolSpec / DeploymentSpec）
+    paths.py / env.py    路径解析与 env 文件加载/合并/变量展开
+    db/                  SQLAlchemy 2.0 ORM、JSON 校验 → SQLite 原子构建与查询
+    engine/              七动词编排、backends、graph、state、rollback、events、logging、export、doctor
+    actions/             git/proxy/ssh/mirrors/syslog/nosuspend/nodejs
+    platforms/           linux.py / windows.py 平台差异
+    web/                 兼容薄层（转发到 backend.app 与 backend.config.schema）
+    deployments/         唯一数据源：catalog.json + 部署清单 JSON
+    config/              versions.env / user.env.example（本地 user.env/ui.env/custom-lists.json 被 gitignore）
+  tests/                 全部 Python pytest 用例（引擎 / 数据层 / 动作 / CLI / Web API）
 frontend/                Web 前端工程（Vue 3 + TypeScript + Vite + Pinia）
   src/
     api/                 fetch 封装（同源 Cookie、X-UI-Token、URL token 清理）
@@ -71,33 +82,20 @@ frontend/                Web 前端工程（Vue 3 + TypeScript + Vite + Pinia）
     utils/               日志缓冲（LogBuffer）与格式化纯函数
     styles/              全局样式
     types.ts             与后端 API 对齐的 TS 类型
+  demos/                 独立网页 Demo
+  tests/                 Node 测试（test_demos.cjs）
   vite.config.ts         Vite 配置（/api 开发代理由 VITE_DEV_PROXY_TARGET 指定）
 scripts/
   start.py               跨平台启动器（--mode dev|prod，管理子进程组与清理）
   start.sh / start.ps1   Linux/macOS 与 Windows 启动包装脚本
-src/
-  os_config/
-    cli.py               Click 命令行入口（七动词 + bootstrap）
-    models.py            Pydantic 数据契约（ToolSpec / DeploymentSpec）
-    paths.py             包资源与 var/ 运行目录
-    env.py               env 文件读取、合并、变量展开
-    db/                  SQLAlchemy 2.0 ORM、JSON 校验 → SQLite 原子构建与查询
-    engine/              七动词编排、backends、graph、state、rollback、events、logging、export、doctor
-    actions/             git/proxy/ssh/mirrors/syslog/nosuspend/nodejs
-    platforms/           linux.py / windows.py 平台差异
-    web/                 兼容薄层（转发到 backend.app 与 backend.config.schema）
-    deployments/         唯一数据源：catalog.json + 部署清单 JSON
-    config/              versions.env / user.env.example（本地 user.env/ui.env/custom-lists.json 被 gitignore）
-  demos/                 独立网页 Demo
-tests/                   引擎 / 数据层 / CLI / Demo 测试
+  setup.sh / .ps1 等     兼容入口脚本（setup / bootstrap / ui）
 docs/                    设计与功能文档
-src/bin/                 兼容启动脚本
 var/                     运行态（SQLite、日志、state，gitignore）
 ```
 
 ## 数据层
 
-`src/os_config/deployments/` 是唯一事实来源：
+`backend/os_config/deployments/` 是唯一事实来源：
 
 - `catalog.json`：104 个工具/动作条目（字段：`type/backend/packages/version/commands/track/deps/desc/group/action/artifacts/sudo/platforms/win_*`）
 - `minimal.json` / `default.json` / `dev.json` / `ai.json`：内置部署清单（`name/desc/extends/tools/params`）
@@ -129,12 +127,12 @@ Pydantic 在构建时严格校验 schema、id、字段类型、backend/track/act
 
 常用选项：`--profile <名>`、`--pick a,b,@组,apt:jq`、`--all`、`--list [--json]`、`--dry-run`、`--force`、`--fix`、`--keep-going`、`--no-sudo`、`--yes`、`--output <路径>`、`--debug`。
 
-配置文件位于 `src/os_config/config/`：`versions.env` 放版本默认值，`user.env` 放本机参数（从 `user.env.example` 复制），Web UI 修改的参数写入 `ui.env`；后者优先级更高且不会提交到 git。
+配置文件位于 `backend/os_config/config/`：`versions.env` 放版本默认值，`user.env` 放本机参数（从 `user.env.example` 复制），Web UI 修改的参数写入 `ui.env`；后者优先级更高且不会提交到 git。
 
 ## 动作与平台
 
-- 配置动作是 Python 模块（`src/os_config/actions/`），统一实现 `apply/remove/verify/status`，包括 git、proxy、ssh、mirrors、syslog、nosuspend、nodejs。
-- 平台差异集中在 `src/os_config/platforms/`：Linux 用 `.bashrc`/apt/gsettings，Windows 用 PowerShell profile/winget/fnm；动作通过 `Runtime` 的 `platform` 与命令适配层执行。
+- 配置动作是 Python 模块（`backend/os_config/actions/`），统一实现 `apply/remove/verify/status`，包括 git、proxy、ssh、mirrors、syslog、nosuspend、nodejs。
+- 平台差异集中在 `backend/os_config/platforms/`：Linux 用 `.bashrc`/apt/gsettings，Windows 用 PowerShell profile/winget/fnm；动作通过 `Runtime` 的 `platform` 与命令适配层执行。
 - 状态层写 `var/state/manifest.conf`（`tool|action|artifact|timestamp`）、动作持久记录 `var/state/actions/<name>/`、写操作使用 `var/state/.lock` 独占锁；失败自动回滚本次改动的文件。
 
 ## Web UI
@@ -144,14 +142,14 @@ Pydantic 在构建时严格校验 schema、id、字段类型、backend/track/act
 界面要点：
 
 - 工具清单按中文分组折叠（默认展开含已选工具的分组），支持「全部 / 已选 / 已安装」筛选、中文组名搜索与组内三态全选；内联包收纳在折叠面板中。
-- 「清单」下拉框分组展示内置预设（只读）与「我的清单」，切换即可载入对应工具勾选；点右侧「管理清单」可打开管理弹窗，把当前勾选保存为新清单（支持内联包）、应用某份清单、改名称/说明、用当前勾选覆盖工具或删除（二次点击确认）。自定义清单保存在配置目录 `custom-lists.json`（默认 `src/os_config/config/custom-lists.json`，已加入 `.gitignore`），不影响内置预设与 `ui.env`。
+- 「清单」下拉框分组展示内置预设（只读）与「我的清单」，切换即可载入对应工具勾选；点右侧「管理清单」可打开管理弹窗，把当前勾选保存为新清单（支持内联包）、应用某份清单、改名称/说明、用当前勾选覆盖工具或删除（二次点击确认）。自定义清单保存在配置目录 `custom-lists.json`（默认 `backend/os_config/config/custom-lists.json`，已加入 `.gitignore`），不影响内置预设与 `ui.env`。
 - 卸载统一走顶栏「卸载」动词与主选择（切换后执行按钮变为红色危险样式），在确认弹窗中列出产物；状态/校验统一走顶栏动词下拉，sudo 徽标可点击重新检测。
 - 大模型 CLI 的版本参数支持「最新版本 / 指定版本」分段切换：选最新版本时按 `latest` 跟随最新（升级已装版本请用「更新」动词或强制重装），选指定版本时锁定到具体版本号。选中这些工具时参数面板右上角提供「获取最新版本」按钮，通过 `POST /api/versions/latest` 并发查询 npm 源最新版本（只读查询不写 `ui.env`，跟随页面上的包名与 npm 源参数），并在各参数下方显示最新版本号、支持一键填入指定最新版本。
 - 历史记录按本地日期分组、组内时间倒序，显示成败徽标、统计与包摘要；回看历史时结果页顶部有提示条与「退出回看」按钮；日志支持关键字过滤（复制/下载跟随过滤结果）。
 
 HTTP 接口：
 
-- `GET /api/catalog`、`/api/state`、`/api/installed`、`/api/status`
+- `GET /api/health`（轻量健康检查，供启动探针使用）、`GET /api/catalog`、`/api/state`、`/api/installed`、`/api/status`
 - `POST /api/plan`、`/api/run`、`/api/sudo/check`、`POST /api/versions/latest`
 - `GET /api/lists`、`POST /api/lists`、`PUT /api/lists/{name}`、`DELETE /api/lists/{name}`（自定义清单存于 `custom-lists.json`）
 - `GET /api/events`（SSE 实时日志/事件）、`/api/history`
@@ -161,9 +159,9 @@ HTTP 接口：
 
 ```bash
 python3 -m pip install -e ".[dev]"
-python3 -m pytest -q                                      # 模型/数据层/引擎/动作/CLI/后端 API（tests/ + backend/tests/）
-node --test tests/test_demos.js                           # Demo 数据测试
-python3 -m compileall -q src/os_config backend scripts
+python3 -m pytest -q                                      # 模型/数据层/引擎/动作/CLI/后端 API（backend/tests/）
+node --test frontend/tests/test_demos.cjs                 # Demo 数据测试
+python3 -m compileall -q backend scripts
 
 cd frontend
 npm ci

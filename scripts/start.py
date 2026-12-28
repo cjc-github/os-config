@@ -27,8 +27,8 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 
 def _python_base_env() -> dict[str, str]:
     env = os.environ.copy()
-    # 同时加入仓库根目录与 src/，无需 editable 安装也能运行 backend 与 os_config
-    paths = [str(PROJECT_DIR), str(PROJECT_DIR / "src")]
+    # 同时加入仓库根目录与 backend/，无需 editable 安装也能运行 backend 与 os_config
+    paths = [str(PROJECT_DIR), str(PROJECT_DIR / "backend")]
     for entry in env.get("PYTHONPATH", "").split(os.pathsep):
         if entry and entry not in paths:
             paths.append(entry)
@@ -75,7 +75,7 @@ def _wait_http(url: str, timeout: float = 40.0, proc: subprocess.Popen | None = 
         if proc is not None and proc.poll() is not None:
             raise SystemExit(f"子进程提前退出（退出码 {proc.returncode}）：{url}")
         try:
-            with urllib.request.urlopen(url, timeout=2) as resp:
+            with urllib.request.urlopen(url, timeout=5) as resp:
                 if resp.status < 500:
                     return
         except Exception:
@@ -152,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"==> 启动后端服务（端口 {args.backend_port}）...", flush=True)
         backend_proc = _spawn(backend_cmd, env, PROJECT_DIR)
         backend_procs.append(backend_proc)
-        _wait_http(f"http://{host}:{args.backend_port}/api/status?token={token}", proc=backend_proc)
+        _wait_http(f"http://{host}:{args.backend_port}/api/health?token={token}", timeout=30.0, proc=backend_proc)
 
         if args.mode == "dev":
             vite_env = dict(env)

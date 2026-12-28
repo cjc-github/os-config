@@ -16,14 +16,14 @@ node_modules/
 *.bak.*
 
 # 用户私有配置（敏感信息：代理、token、个人偏好等，不进版本库）
-src/os_config/config/user.env
-src/os_config/config/ui.env
-src/os_config/config/custom-lists.json
-src/os_config/config/*.local.env
+backend/os_config/config/user.env
+backend/os_config/config/ui.env
+backend/os_config/config/custom-lists.json
+backend/os_config/config/*.local.env
 *.local.env
 
 # export 动词的默认产物（反映本机安装状态，因机器而异）
-src/os_config/deployments/exported.json
+backend/os_config/deployments/exported.json
 
 # 前端构建产物与缓存
 frontend/dist/

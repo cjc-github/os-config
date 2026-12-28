@@ -12,7 +12,7 @@ def _default_project_root() -> Path:
     if env:
         return Path(env).expanduser().resolve()
     here = Path(__file__).resolve()
-    # 源码树：<repo>/src/os_config/paths.py
+    # 源码树：<repo>/backend/os_config/paths.py
     for parent in here.parents:
         if (parent / "pyproject.toml").is_file():
             return parent
