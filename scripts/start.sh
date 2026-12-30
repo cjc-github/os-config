@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # os-config 一键启动（Linux/macOS）：转发到跨平台 scripts/start.py。
-# 用法: ./scripts/start.sh [--mode dev|prod] [--backend-port 8765] [--frontend-port 5173] [--no-open]
+# 用法: ./scripts/start.sh [--backend-port 8765] [--frontend-port 5173] [--no-open]
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

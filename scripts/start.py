@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""跨平台一键启动脚本：开发模式（Vite 代理）与生产模式（FastAPI 托管 dist）。
+"""跨平台一键启动脚本：开发模式（后端 8765 + Vite 5173，Vite 代理 /api）。
 
 用法：
   python3 scripts/start.py                      # 开发模式（后端 8765 + Vite 5173）
-  python3 scripts/start.py --mode prod          # 生产模式（构建 dist 后由后端托管）
-  python3 scripts/start.py --mode prod --no-open
+  python3 scripts/start.py --no-open
 """
 
 from __future__ import annotations
@@ -118,8 +117,14 @@ def _npm_cmd() -> str:
     return found
 
 
-def _spawn(cmd: list[str], env: dict[str, str], cwd: Path) -> subprocess.Popen:
-    kwargs: dict = {"cwd": str(cwd), "env": env}
+def _spawn(cmd: list[str], env: dict[str, str], cwd: Path, log_file) -> subprocess.Popen:
+    kwargs: dict = {
+        "cwd": str(cwd),
+        "env": env,
+        "stdin": subprocess.DEVNULL,
+        "stdout": log_file,
+        "stderr": subprocess.STDOUT,
+    }
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     else:
@@ -171,31 +176,32 @@ def _wait_port(host: str, port: int, timeout: float = 60.0, proc: subprocess.Pop
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="os-config 前后端分离启动脚本")
-    parser.add_argument("--mode", choices=["dev", "prod"], default="dev",
-                        help="dev=后端 + Vite 双进程代理；prod=构建 dist 并由后端单端口托管")
+    parser = argparse.ArgumentParser(description="os-config 前后端分离启动脚本（开发模式）")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--backend-port", type=_port_type, default=8765)
     parser.add_argument("--frontend-port", type=_port_type, default=5173)
     parser.add_argument("--root", type=Path, default=None, help="运行数据根目录（默认源码仓根目录）")
-    parser.add_argument("--static-dir", type=Path, default=None, help="生产模式前端产物目录")
     parser.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
-    parser.add_argument("--no-build", action="store_true", help="生产模式跳过 npm run build")
     args = parser.parse_args(argv)
 
-    if args.mode == "dev" and args.backend_port == args.frontend_port:
+    if args.backend_port == args.frontend_port:
         parser.error(f"前后端端口不能相同：{args.backend_port}")
 
     host = args.host if args.host not in ("0.0.0.0", "") else "127.0.0.1"
     bind_host = args.host or "0.0.0.0"
-    _check_ports(bind_host, args.backend_port, args.frontend_port if args.mode == "dev" else None)
+    _check_ports(bind_host, args.backend_port, args.frontend_port)
     env = _python_base_env()
     token = env.get("OS_CONFIG_UI_TOKEN") or secrets.token_urlsafe(32)
     env["OS_CONFIG_UI_TOKEN"] = token
 
     npm = _npm_cmd()
     frontend_dir = PROJECT_DIR / "frontend"
-    dist_dir = args.static_dir or frontend_dir / "dist"
+    logs_dir = PROJECT_DIR / "backend" / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    backend_log_path = logs_dir / "launcher-backend.log"
+    frontend_log_path = logs_dir / "launcher-frontend.log"
+    backend_log = backend_log_path.open("w", encoding="utf-8")
+    frontend_log = frontend_log_path.open("w", encoding="utf-8")
 
     backend_procs: list[subprocess.Popen] = []
     frontend_proc: subprocess.Popen | None = None
@@ -210,13 +216,6 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
 
     try:
-        if args.mode == "prod":
-            if not args.no_build:
-                print("==> 正在构建前端产物（npm run build）...", flush=True)
-                subprocess.run([npm, "run", "build"], cwd=str(frontend_dir), env=env, check=True)
-            elif not (dist_dir / "index.html").is_file():
-                raise SystemExit(f"缺少前端产物 {dist_dir / 'index.html'}，请先执行 npm run build")
-
         backend_cmd = [
             sys.executable, "-m", "backend.app",
             "--host", host,
@@ -225,33 +224,36 @@ def main(argv: list[str] | None = None) -> int:
         ]
         if args.root is not None:
             backend_cmd += ["--root", str(args.root.resolve())]
-        if args.static_dir is not None:
-            backend_cmd += ["--static-dir", str(args.static_dir.resolve())]
 
-        print(f"==> 启动后端服务（端口 {args.backend_port}）...", flush=True)
-        backend_proc = _spawn(backend_cmd, env, PROJECT_DIR)
+        backend_proc = _spawn(backend_cmd, env, PROJECT_DIR, backend_log)
         backend_procs.append(backend_proc)
-        _wait_http(f"http://{host}:{args.backend_port}/api/health?token={token}", timeout=30.0, proc=backend_proc)
-
-        if args.mode == "dev":
-            vite_env = dict(env)
-            vite_env["VITE_DEV_PROXY_TARGET"] = f"http://127.0.0.1:{args.backend_port}"
-            print(f"==> 启动前端开发服务器（端口 {args.frontend_port}，代理 /api）...", flush=True)
-            frontend_proc = _spawn(
-                [npm, "run", "dev", "--", "--host", host, "--port", str(args.frontend_port), "--strictPort"],
-                vite_env, frontend_dir,
+        try:
+            _wait_http(
+                f"http://{host}:{args.backend_port}/api/health?token={token}",
+                timeout=30.0,
+                proc=backend_proc,
             )
-            _wait_port(host, args.frontend_port, proc=frontend_proc)
-            page_url = f"http://{host}:{args.frontend_port}/?token={token}"
-            print("\n开发模式已就绪：", flush=True)
-            print(f"  前端页面: {page_url}", flush=True)
-            print(f"  后端接口: http://{host}:{args.backend_port}/?token={token}", flush=True)
-        else:
-            page_url = f"http://{host}:{args.backend_port}/?token={token}"
-            print("\n生产模式已就绪：", flush=True)
-            print(f"  页面地址: {page_url}", flush=True)
+        except SystemExit as exc:
+            raise SystemExit(f"{exc}\n日志: {backend_log_path}") from None
 
-        print("按 Ctrl+C 停止全部服务。", flush=True)
+        vite_env = dict(env)
+        vite_env["VITE_DEV_PROXY_TARGET"] = f"http://127.0.0.1:{args.backend_port}"
+        frontend_proc = _spawn(
+            [npm, "run", "dev", "--", "--host", host, "--port", str(args.frontend_port), "--strictPort", "--bypass-lock"],
+            vite_env,
+            frontend_dir,
+            frontend_log,
+        )
+        try:
+            _wait_port(host, args.frontend_port, proc=frontend_proc)
+        except SystemExit as exc:
+            raise SystemExit(f"{exc}\n日志: {frontend_log_path}") from None
+
+        page_url = f"http://{host}:{args.frontend_port}/?token={token}"
+        backend_url = f"http://{host}:{args.backend_port}/?token={token}"
+        print(f"页面地址: {page_url}", flush=True)
+        print(f"后端接口: {backend_url}", flush=True)
+
         if not args.no_open:
             try:
                 webbrowser.open(page_url)
@@ -261,14 +263,15 @@ def main(argv: list[str] | None = None) -> int:
         while True:
             if backend_proc.poll() is not None:
                 return backend_proc.returncode or 0
-            if frontend_proc is not None and frontend_proc.poll() is not None:
+            if frontend_proc.poll() is not None:
                 return frontend_proc.returncode or 0
             time.sleep(0.5)
     except KeyboardInterrupt:
-        print("\n正在停止服务...", flush=True)
         return 0
     finally:
         cleanup()
+        backend_log.close()
+        frontend_log.close()
 
 
 if __name__ == "__main__":

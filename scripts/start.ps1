@@ -1,5 +1,5 @@
 # os-config 一键启动（Windows PowerShell）：转发到跨平台 scripts/start.py。
-# 用法: ./scripts/start.ps1 [-mode prod] [-backend-port 8765] [-frontend-port 5173] [-no-open]
+# 用法: ./scripts/start.ps1 [-backend-port 8765] [-frontend-port 5173] [-no-open]
 $ErrorActionPreference = "Stop"
 
 $ProjectDir = Split-Path -Parent $PSScriptRoot

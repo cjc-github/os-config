@@ -39,17 +39,15 @@ os-config install --profile dev
 启动本机 Web UI（首次使用前端前需先在 `frontend/` 下执行 `npm ci`）：
 
 ```bash
-./scripts/start.sh                          # 开发模式：后端(8765) + Vite 开发服务器(5173，/api 代理到后端)
-./scripts/start.sh --mode prod              # 生产模式：先 npm run build，再由后端单端口托管 frontend/dist
-./scripts/start.sh --mode prod --no-build   # 生产模式跳过构建（要求 frontend/dist 已存在）
+./scripts/start.sh                          # 开发模式：后端(8765) + Vite 开发服务器(5173，/api 代理到后端，前台运行)
 
-# 兼容入口（等价于生产单端口模式，不自动执行前端构建）
+# 兼容入口（后端单端口托管 frontend/dist）
 ./scripts/ui.sh                       # 启动并自动打开浏览器（需已构建 frontend/dist）
 ./scripts/ui.sh --no-open --port 8765 # 只打印地址
 os-config-ui --port 8765              # pip 安装后的 console script 入口
 ```
 
-所有启动方式都会打印带一次性 `?token=...` 的访问地址，首次打开后通过 HttpOnly Cookie 鉴权（与端口无关，因此 Vite 跨端口代理 `/api` 与 SSE 无需额外处理）。
+`./scripts/start.sh` 前台运行，启动日志写入 `backend/logs/`，成功后终端只打印带一次性 `?token=...` 的页面地址和后端接口地址；首次打开后通过 HttpOnly Cookie 鉴权（与端口无关，因此 Vite 跨端口代理 `/api` 与 SSE 无需额外处理）。
 
 ## 项目架构
 
@@ -86,7 +84,7 @@ frontend/                Web 前端工程（Vue 3 + TypeScript + Vite + Pinia）
   tests/                 Node 测试（test_demos.cjs）
   vite.config.ts         Vite 配置（/api 开发代理由 VITE_DEV_PROXY_TARGET 指定）
 scripts/
-  start.py               跨平台启动器（--mode dev|prod，管理子进程组与清理）
+  start.py               跨平台开发模式启动器（管理子进程组与清理）
   start.sh / start.ps1   Linux/macOS 与 Windows 启动包装脚本
   setup.sh / .ps1 等     兼容入口脚本（setup / bootstrap / ui）
 docs/                    设计与功能文档
