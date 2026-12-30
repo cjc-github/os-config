@@ -36,6 +36,80 @@ def _python_base_env() -> dict[str, str]:
     return env
 
 
+def _port_type(value: str) -> int:
+    try:
+        port = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"端口必须是整数：{value}") from exc
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"端口必须在 1-65535 之间：{value}")
+    return port
+
+
+def _port_free(host: str, port: int) -> bool:
+    bind_host = host or "0.0.0.0"
+    family = socket.AF_INET6 if ":" in bind_host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((bind_host, port))
+        except OSError:
+            return False
+    return True
+
+
+def _find_free_port(host: str, start: int, skip: set[int]) -> int | None:
+    for candidate in range(start + 1, 65536):
+        if candidate not in skip and _port_free(host, candidate):
+            return candidate
+    return None
+
+
+def _check_ports(host: str, backend_port: int, frontend_port: int | None) -> None:
+    backend_free = _port_free(host, backend_port)
+    frontend_free = _port_free(host, frontend_port) if frontend_port is not None else True
+
+    conflicts: list[str] = []
+    if not backend_free:
+        conflicts.append(f"后端端口 {backend_port} 已被占用")
+    if frontend_port is not None and not frontend_free:
+        conflicts.append(f"前端端口 {frontend_port} 已被占用")
+    if not conflicts:
+        return
+
+    suggested_backend = backend_port
+    suggested_frontend = frontend_port or 0
+    if not backend_free:
+        suggested_backend = _find_free_port(
+            host, backend_port, {frontend_port} if frontend_port is not None else set()
+        ) or 0
+    if frontend_port is not None and not frontend_free:
+        suggested_frontend = _find_free_port(host, frontend_port, {suggested_backend}) or 0
+
+    lines = ["ERROR: " + "；".join(conflicts)]
+    if suggested_backend and (frontend_port is None or suggested_frontend):
+        if os.name == "nt":
+            command = f".\\scripts\\start.ps1 --backend-port {suggested_backend}"
+            if frontend_port is not None:
+                command += f" --frontend-port {suggested_frontend}"
+        else:
+            command = f"./scripts/start.sh --backend-port {suggested_backend}"
+            if frontend_port is not None:
+                command += f" --frontend-port {suggested_frontend}"
+        lines.append("请改用其他端口启动，例如：")
+        lines.append(f"  {command}")
+    else:
+        lines.append("附近没有找到可用的空闲端口，请手动指定其他端口。")
+    lines.append("查看端口占用进程：")
+    for port in [p for p, free in ((backend_port, backend_free), (frontend_port, frontend_free)) if p is not None and not free]:
+        if os.name == "nt":
+            lines.append(f"  netstat -ano | findstr :{port}")
+        else:
+            lines.append(f"  ss -ltnp | grep :{port}")
+            lines.append(f"  lsof -iTCP:{port} -sTCP:LISTEN")
+    raise SystemExit("\n".join(lines))
+
+
 def _npm_cmd() -> str:
     name = "npm.cmd" if os.name == "nt" else "npm"
     found = shutil.which(name) or shutil.which("npm")
@@ -101,15 +175,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mode", choices=["dev", "prod"], default="dev",
                         help="dev=后端 + Vite 双进程代理；prod=构建 dist 并由后端单端口托管")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--backend-port", type=int, default=8765)
-    parser.add_argument("--frontend-port", type=int, default=5173)
+    parser.add_argument("--backend-port", type=_port_type, default=8765)
+    parser.add_argument("--frontend-port", type=_port_type, default=5173)
     parser.add_argument("--root", type=Path, default=None, help="运行数据根目录（默认源码仓根目录）")
     parser.add_argument("--static-dir", type=Path, default=None, help="生产模式前端产物目录")
     parser.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
     parser.add_argument("--no-build", action="store_true", help="生产模式跳过 npm run build")
     args = parser.parse_args(argv)
 
+    if args.mode == "dev" and args.backend_port == args.frontend_port:
+        parser.error(f"前后端端口不能相同：{args.backend_port}")
+
     host = args.host if args.host not in ("0.0.0.0", "") else "127.0.0.1"
+    bind_host = args.host or "0.0.0.0"
+    _check_ports(bind_host, args.backend_port, args.frontend_port if args.mode == "dev" else None)
     env = _python_base_env()
     token = env.get("OS_CONFIG_UI_TOKEN") or secrets.token_urlsafe(32)
     env["OS_CONFIG_UI_TOKEN"] = token
