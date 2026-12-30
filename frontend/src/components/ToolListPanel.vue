@@ -191,7 +191,11 @@ function onAdhocUncheck(token: string, ev: Event) {
             :title="g.forcedOpen ? '搜索或筛选时分组自动展开' : undefined"
             @click="toggleGroup(g.name)"
           >
-            <span class="group-chevron">{{ g.open ? '∨' : '>' }}</span>
+            <span class="group-chevron" :class="{ 'is-open': g.open }" aria-hidden="true">
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4.5 2.75 7.75 6 4.5 9.25" />
+              </svg>
+            </span>
             <span class="tool-group-title">{{ groupLabel(g.name) }}</span>
             <span class="tool-group-count">{{ g.st.selected }}/{{ g.st.total }}</span>
           </button>
@@ -237,7 +241,11 @@ function onAdhocUncheck(token: string, ev: Event) {
             :disabled="adhocGroup.forcedOpen"
             :title="adhocGroup.forcedOpen ? '搜索或筛选时分组自动展开' : undefined"
           >
-            <span class="group-chevron">∨</span>
+            <span class="group-chevron is-open" aria-hidden="true">
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4.5 2.75 7.75 6 4.5 9.25" />
+              </svg>
+            </span>
             <span class="tool-group-title">{{ groupLabel('内联包') }}</span>
             <span class="tool-group-count">{{ adhocGroup.st.selected }}/{{ adhocGroup.st.total }}</span>
           </button>
