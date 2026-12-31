@@ -217,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         backend_cmd = [
-            sys.executable, "-m", "backend.app",
+            sys.executable, "-m", "backend.app.main",
             "--host", host,
             "--port", str(args.backend_port),
             "--no-open",

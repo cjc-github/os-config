@@ -6,10 +6,10 @@ import json
 
 from fastapi import FastAPI, HTTPException, Request
 
-from backend.config import schema
-from backend.config.settings import MAX_BODY_BYTES, RUN_VERBS
-from backend.services.catalog import load_catalog
-from backend.services.versions import merged_params as _merged_params
+from ..core import schema
+from ..core.settings import MAX_BODY_BYTES, RUN_VERBS
+from ..services.catalog import load_catalog
+from ..services.versions import merged_params as _merged_params
 
 
 async def json_body(request: Request) -> dict:

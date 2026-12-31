@@ -8,9 +8,9 @@ import shutil
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from backend.config.security import cookie_response
-from backend.services.system import sudo_available
-from backend.api.deps import json_body
+from ..core.security import cookie_response
+from ..services.system import sudo_available
+from .deps import json_body
 
 router = APIRouter()
 

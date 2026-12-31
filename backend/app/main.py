@@ -15,11 +15,11 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 
 from os_config.paths import Paths
 
-from backend.api.router import api_router
-from backend.config import schema
-from backend.config.security import cookie_response, require_auth
-from backend.config.settings import AppConfig, TOKEN_COOKIE
-from backend.services.events import EventBus
+from .api.router import api_router
+from .core import schema
+from .core.security import cookie_response, require_auth
+from .core.settings import AppConfig, TOKEN_COOKIE
+from .services.events import EventBus
 
 
 def create_app(config: AppConfig) -> FastAPI:

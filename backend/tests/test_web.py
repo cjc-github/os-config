@@ -6,8 +6,9 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app import AppConfig, create_app
-from backend.config import schema
+from backend.app.core import schema
+from backend.app.core.settings import AppConfig
+from backend.app.main import create_app
 
 
 def _make_dist(sandbox):
@@ -76,7 +77,7 @@ def test_version_fields_allow_latest():
 
 
 def test_latest_versions_endpoint(sandbox, monkeypatch):
-    from backend.services import versions as web_versions
+    from backend.app.services import versions as web_versions
 
     calls = []
 

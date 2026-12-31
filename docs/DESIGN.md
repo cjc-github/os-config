@@ -82,7 +82,7 @@ backend/logs/             运行日志（gitignore）
 
 ## 7. Web UI
 
-`backend.app` 是 FastAPI 应用（`os_config.web.app` 为转发兼容层）：
+`backend.app.main` 是 FastAPI 应用（`os_config.web.app` 为转发兼容层）：
 
 - 鉴权：query/header/cookie token，`secrets.compare_digest`；根路径带 token 时写入 HttpOnly+SameSite=Strict cookie。
 - 目录与状态直接读取 Python 数据层；计划/运行通过子进程调用同一 CLI（`OS_CONFIG_EVENTS` 采集事件）。

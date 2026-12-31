@@ -5,9 +5,9 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from backend.config.security import cookie_response
-from backend.services import versions as versions_service
-from backend.api.deps import json_body
+from ..core.security import cookie_response
+from ..services import versions as versions_service
+from .deps import json_body
 
 router = APIRouter()
 

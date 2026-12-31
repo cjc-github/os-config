@@ -11,10 +11,10 @@ for _p in (_here.parents[2], _here.parents[3]):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from backend.app import create_app, main
-from backend.config.settings import AppConfig
-from backend.services.events import EventBus
-from backend.services.runner import RunJob
+from backend.app.main import create_app, main
+from backend.app.core.settings import AppConfig
+from backend.app.services.events import EventBus
+from backend.app.services.runner import RunJob
 
 __all__ = ["AppConfig", "create_app", "main", "EventBus", "RunJob"]
 

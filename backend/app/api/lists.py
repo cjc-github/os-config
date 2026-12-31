@@ -7,11 +7,11 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from backend.config import schema
-from backend.config.security import cookie_response
-from backend.services import lists as lists_service
-from backend.services.catalog import load_catalog
-from backend.api.deps import catalog_index, json_body
+from ..core import schema
+from ..core.security import cookie_response
+from ..services import lists as lists_service
+from ..services.catalog import load_catalog
+from .deps import catalog_index, json_body
 
 router = APIRouter()
 

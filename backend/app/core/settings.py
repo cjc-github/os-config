@@ -17,7 +17,7 @@ TOKEN_COOKIE = "os_config_token"
 LATEST_VERSION_TIMEOUT = 8.0
 LATEST_CACHE_SECONDS = 20
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 @dataclass

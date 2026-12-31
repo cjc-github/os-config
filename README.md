@@ -56,10 +56,11 @@ os-config-ui --port 8765              # pip 安装后的 console script 入口
 ```text
 backend/                 Python 后端（Web 服务 + 引擎/CLI + 打包配置 + 全部 Python 测试）
   pyproject.toml         Python 打包与依赖配置（在 backend/ 下执行 pip install -e . / pytest）
-  app.py                 create_app 工厂、SPA/静态产物托管、token Cookie 下发、uvicorn 入口
-  api/                   HTTP 路由层（catalog / lists / versions / system / runs，统一 /api + 鉴权）
-  services/              业务编排层（运行任务 runner、SSE 事件总线、清单、版本、系统状态）
-  config/                Web 配置（settings / security 鉴权 / schema 参数校验）
+  app/                   FastAPI Web 应用包
+    main.py              create_app 工厂、SPA/静态产物托管、token Cookie 下发、uvicorn 入口
+    api/                 HTTP 路由层（catalog / lists / versions / system / runs，统一 /api + 鉴权）
+    services/            业务编排层（运行任务 runner、SSE 事件总线、清单、版本、系统状态）
+    core/                核心配置（settings / security 鉴权 / schema 参数校验）
   os_config/             引擎与 CLI 包（源码目录调整，import os_config 包名不变）
     cli.py               Click 命令行入口（七动词 + bootstrap）
     models.py            Pydantic 数据契约（ToolSpec / DeploymentSpec）
@@ -68,7 +69,7 @@ backend/                 Python 后端（Web 服务 + 引擎/CLI + 打包配置 
     engine/              七动词编排、backends、graph、state、rollback、events、logging、export、doctor
     actions/             git/proxy/ssh/mirrors/syslog/nosuspend/nodejs
     platforms/           linux.py / windows.py 平台差异
-    web/                 兼容薄层（转发到 backend.app 与 backend.config.schema）
+    web/                 兼容薄层（转发到 backend.app.main 与 backend.app.core.schema）
     deployments/         唯一数据源：catalog.json + 部署清单 JSON
     config/              versions.env / user.env.example（本地 user.env/ui.env/custom-lists.json 被 gitignore）
   tests/                 全部 Python pytest 用例（引擎 / 数据层 / 动作 / CLI / Web API）

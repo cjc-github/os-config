@@ -9,8 +9,8 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from backend.config import schema
-from backend.config.settings import AppConfig
+from ..core import schema
+from ..core.settings import AppConfig
 
 CUSTOM_LIST_MAX_NAME = 40
 CUSTOM_LIST_MAX_DESC = 120

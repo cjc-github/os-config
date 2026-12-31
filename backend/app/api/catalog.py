@@ -5,11 +5,11 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from backend.config import schema
-from backend.config.security import cookie_response
-from backend.services.catalog import catalog_with_custom, custom_profile_entries, load_catalog
-from backend.services.system import sudo_available
-from backend.api.deps import selection_from_state
+from ..core import schema
+from ..core.security import cookie_response
+from ..services.catalog import catalog_with_custom, custom_profile_entries, load_catalog
+from ..services.system import sudo_available
+from .deps import selection_from_state
 
 router = APIRouter()
 

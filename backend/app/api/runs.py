@@ -8,13 +8,13 @@ import queue
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from backend.config import schema
-from backend.config.security import cookie_response, require_auth
-from backend.config.settings import HISTORY_LOG_LIMIT, PLAN_TIMEOUT, PLAN_VERBS
-from backend.services.catalog import load_catalog
-from backend.services.runner import RunJob, _capture_process
-from backend.services.system import installed_summary
-from backend.api.deps import catalog_index, json_body, validate_request_body
+from ..core import schema
+from ..core.security import cookie_response, require_auth
+from ..core.settings import HISTORY_LOG_LIMIT, PLAN_TIMEOUT, PLAN_VERBS
+from ..services.catalog import load_catalog
+from ..services.runner import RunJob, _capture_process
+from ..services.system import installed_summary
+from .deps import catalog_index, json_body, validate_request_body
 
 router = APIRouter()
 

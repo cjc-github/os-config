@@ -11,8 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import FastAPI, HTTPException
 
-from backend.config import schema
-from backend.config.settings import LATEST_CACHE_SECONDS, LATEST_VERSION_TIMEOUT
+from ..core import schema
+from ..core.settings import LATEST_CACHE_SECONDS, LATEST_VERSION_TIMEOUT
 
 
 def fetch_npm_latest(pkg: str, registry: str) -> str:

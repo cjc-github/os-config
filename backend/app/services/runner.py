@@ -15,10 +15,10 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from backend.config import schema
-from backend.config.security import _ANSI_RE, redact
-from backend.config.settings import AppConfig, RUN_VERBS as _RUN_VERBS
-from backend.services.catalog import env_for, load_catalog
+from ..core import schema
+from ..core.security import _ANSI_RE, redact
+from ..core.settings import AppConfig, RUN_VERBS as _RUN_VERBS
+from .catalog import env_for, load_catalog
 
 _LOG_ITEM_RE = re.compile(r"^\[(?:INFO|OK|WARN|ERROR|DEBUG)\]\s+\[([A-Za-z0-9][A-Za-z0-9_-]*)\]")
 

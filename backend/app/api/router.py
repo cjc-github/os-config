@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from backend.config.security import require_auth
-from backend.api import catalog, lists, runs, system, versions
+from ..core.security import require_auth
+from . import catalog, lists, runs, system, versions
 
 api_router = APIRouter(prefix="/api", dependencies=[Depends(require_auth)])
 api_router.include_router(catalog.router)

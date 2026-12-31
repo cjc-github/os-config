@@ -11,9 +11,9 @@ from pathlib import Path
 import os_config
 from fastapi import FastAPI, HTTPException
 
-from backend.config import schema
-from backend.config.settings import AppConfig
-from backend.services import lists as lists_service
+from ..core import schema
+from ..core.settings import AppConfig
+from . import lists as lists_service
 
 
 def env_for(config: AppConfig) -> dict[str, str]:
